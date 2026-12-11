@@ -28,11 +28,21 @@ import {
 import {
   Rocket, Star, Trophy, BookOpen, Calculator, Brain, Sparkles,
   Volume2, VolumeX, CheckCircle2, Lock, Flame, Award, Settings,
-  ArrowLeft, RotateCcw, Play, HelpCircle, ChevronRight, Shield,
+  ArrowLeft, RotateCcw, Play, HelpCircle, ChevronRight, ChevronLeft, Shield,
   Compass, Calendar, AlertCircle, Trash2, Edit3, Check, X,
   Copy, Link2, UserPlus, LogOut, RefreshCw, Delete, Users,
-  Mail, Unlink, Crown, Sun
+  Mail, Unlink, Crown, Sun, Gift
 } from 'lucide-react';
+import {
+  buildAcademicCalendar,
+  getTodayDateKey,
+  getYesterdayDateKey,
+  makeDayMissionId,
+  MISSIONS_PER_DAY,
+  WEEKDAY_SHORT,
+} from './curriculum/calendar';
+import { getMissionsForDay } from './curriculum/syllabus';
+import { generateTasksForDayMission } from './curriculum/taskGenerator';
 
 // ============================================================================
 // 1. КОНСТАНТИ АДМІНІСТРАТОРА (FIREBASE ПІДКЛЮЧЕНО В ./firebase.js ЧЕРЕЗ .env)
@@ -121,94 +131,41 @@ const AVATARS = [
 
 const RANKS = [
   { id: 'cadet', title: 'Юний Кадет', minXp: 0, icon: '🌱', color: 'from-emerald-400 to-teal-500' },
-  { id: 'scout', title: 'Зоряний Слідопит', minXp: 120, icon: '🧭', color: 'from-sky-400 to-blue-500' },
-  { id: 'explorer', title: 'Дослідник Планет', minXp: 280, icon: '🔭', color: 'from-indigo-400 to-purple-500' },
-  { id: 'pilot', title: 'Космічний Пілот', minXp: 480, icon: '🛸', color: 'from-violet-500 to-fuchsia-600' },
-  { id: 'captain', title: 'Капітан Екіпажу', minXp: 720, icon: '🚀', color: 'from-amber-400 to-orange-500' },
-  { id: 'commander', title: 'Командор Галактики', minXp: 1000, icon: '👑', color: 'from-rose-500 to-amber-500' },
+  { id: 'scout', title: 'Зоряний Слідопит', minXp: 250, icon: '🧭', color: 'from-sky-400 to-blue-500' },
+  { id: 'explorer', title: 'Дослідник Планет', minXp: 700, icon: '🔭', color: 'from-indigo-400 to-purple-500' },
+  { id: 'pilot', title: 'Космічний Пілот', minXp: 1500, icon: '🛸', color: 'from-violet-500 to-fuchsia-600' },
+  { id: 'captain', title: 'Капітан Екіпажу', minXp: 3000, icon: '🚀', color: 'from-amber-400 to-orange-500' },
+  { id: 'admiral', title: 'Адмірал Сузір’їв', minXp: 5500, icon: '🌠', color: 'from-pink-500 to-rose-500' },
+  { id: 'commander', title: 'Командор Галактики', minXp: 9000, icon: '👑', color: 'from-rose-500 to-amber-500' },
+  { id: 'legend', title: 'Легенда 2 Класу', minXp: 14000, icon: '✨', color: 'from-yellow-400 via-amber-500 to-orange-600' },
 ];
 
-const MODULES = [
-  {
-    id: 'math',
-    title: 'Планета Математики',
-    subtitle: 'Математика • 2 клас',
-    icon: Calculator,
-    emoji: '🪐',
-    gradient: 'from-blue-500 to-indigo-600',
-    lightBg: 'bg-blue-50',
-    missions: [
-      { id: 'math-1', title: 'Рахунок до 20 (Турбо-старт)', desc: 'Додавання і віднімання з переходом через десяток', emoji: '⚡' },
-      { id: 'math-2', title: 'Числа до 100', desc: 'Десятки, одиниці та порівняння чисел', emoji: '💯' },
-      { id: 'math-3', title: 'Дії до 100 (без переходу)', desc: 'Приклади типу 42+25 та 68-34', emoji: '➕' },
-      { id: 'math-4', title: 'Дії до 100 (з переходом)', desc: 'Приклади типу 37+8, 52-9, 46+27', emoji: '🔥' },
-      { id: 'math-5', title: 'Величини, час і геометрія', desc: 'см/дм/м, гривні, годинник та периметр', emoji: '📏' },
-      { id: 'math-6', title: 'Таблиця множення (2–5)', desc: 'Множення і просте ділення на 2, 3, 4, 5', emoji: '✖️' },
-      { id: 'math-7', title: 'Космічні задачі (1–2 дії)', desc: 'Текстові задачі рівня 2 класу', emoji: '🎯' },
-    ],
-  },
-  {
-    id: 'lang',
-    title: 'Галактика Слова',
-    subtitle: 'Українська мова та читання',
-    icon: BookOpen,
-    emoji: '📚',
-    gradient: 'from-emerald-500 to-teal-600',
-    lightBg: 'bg-emerald-500/20',
-    missions: [
-      { id: 'lang-1', title: 'Звуки та букви', desc: 'Голосні, приголосні та звуковий аналіз', emoji: '🔤' },
-      { id: 'lang-2', title: 'Склади, наголос і перенос', desc: 'Наголошений склад, перенос, апостроф і «ь»', emoji: '👏' },
-      { id: 'lang-3', title: 'Велика буква та знаки', desc: 'Знаки (. ? !) та власні назви України', emoji: '❗' },
-      { id: 'lang-5', title: 'Читання з розумінням', desc: 'Цікаві тексти та запитання за змістом', emoji: '📖' },
-      { id: 'lang-4', title: 'Речення, слова та значення', desc: 'Головні слова, частини мови, антоніми й синоніми', emoji: '🧩' },
-    ],
-  },
-  {
-    id: 'logic',
-    title: 'Сузір’я Логіки і Світу',
-    subtitle: 'Логіка, ЯДС та Англійська',
-    icon: Brain,
-    emoji: '🌟',
-    gradient: 'from-amber-500 to-orange-600',
-    lightBg: 'bg-amber-50',
-    missions: [
-      { id: 'logic-1', title: 'Логіка та закономірності', desc: 'Числові ряди, зайве та кмітливість', emoji: '🧠' },
-      { id: 'logic-2', title: 'Я досліджую світ', desc: 'Природа, ПДР, безпека та символи України', emoji: '🌍' },
-      { id: 'logic-3', title: 'Англійська база', desc: 'Кольори, числа до 20, сім’я, тварини', emoji: '🇬🇧' },
-    ],
-  },
-];
-
-const ALL_MISSIONS = MODULES.flatMap((m) => m.missions.map((mis) => ({ ...mis, moduleId: m.id })));
+const SUBJECT_BADGES = {
+  math: { label: 'Математика', color: 'bg-blue-500/20 text-blue-200 border-blue-400/30' },
+  lang: { label: 'Укр. мова', color: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' },
+  logic: { label: 'Світ і Логіка', color: 'bg-amber-500/20 text-amber-200 border-amber-400/30' },
+};
 
 const ACHIEVEMENTS_LIST = [
   { id: 'first-start', title: 'Перший старт', desc: 'Пройди свою першу місію 2 класу', emoji: '🚀' },
+  { id: 'full-day', title: 'Повний день 7/7', desc: 'Виконай усі 7 місій за один день', emoji: '🌟' },
+  { id: 'weekend-diligence', title: 'Старанний вихідний', desc: 'Виконай бонусну місію у вихідний день!', emoji: '🎁' },
+  { id: 'weekend-hero', title: 'Чемпіон вихідних', desc: 'Пройди всі 7 бонусних місій за вихідний день', emoji: '🏅' },
   { id: 'no-mistakes', title: 'Без жодної помилки', desc: 'Пройди місію на 3 зірки без помилок', emoji: '💎' },
-  { id: 'daily-hero', title: 'Герой дня', desc: 'Виконай «Місію дня»', emoji: '☀️' },
   { id: 'streak-3', title: 'Серія 3 дні', desc: 'Займайся 3 дні поспіль', emoji: '🔥' },
-  { id: 'streak-7', title: 'Серія 7 днів', desc: 'Цілий тиждень занять без перерви!', emoji: '⚡' },
-  { id: 'hundred-lord', title: 'Володар сотні', desc: 'Пройди всі місії з числами до 100', emoji: '💯' },
-  { id: 'mult-master', title: 'Майстер множення', desc: 'Пройди місію «Таблиця множення»', emoji: '✖️' },
-  { id: 'word-expert', title: 'Знавець слів', desc: 'Пройди 3 місії у Галактиці Слова', emoji: '🦉' },
-  { id: 'space-reader', title: 'Космічний читач', desc: 'Пройди місію «Читання з розумінням»', emoji: '📖' },
-  { id: 'polyglot', title: 'Юний поліглот', desc: 'Пройди місію «Англійська база»', emoji: '🇬🇧' },
-  { id: 'stars-30', title: 'Зоряний колекціонер', desc: 'Збери 30 зірок', emoji: '⭐' },
-  { id: 'universal-hero', title: 'Універсальний герой', desc: 'Пройди всі 15 місій 2 класу!', emoji: '🏆' },
+  { id: 'streak-7', title: 'Тиждень без перерв', desc: 'Цілий тиждень занять поспіль!', emoji: '⚡' },
+  { id: 'streak-14', title: 'Двотижневий марафон', desc: 'Займайся 14 днів поспіль!', emoji: '🌠' },
+  { id: 'missions-35', title: 'Тижнева орбіта', desc: 'Виконай 35 місій у програмі', emoji: '🪐' },
+  { id: 'missions-100', title: 'Сотня перемог', desc: 'Виконай 100 місій 2 класу', emoji: '💯' },
+  { id: 'stars-100', title: 'Зоряний колекціонер', desc: 'Збери 100 зірок', emoji: '⭐' },
+  { id: 'year-master', title: 'Майстер 2 класу', desc: 'Виконай 300+ місій за навчальний рік!', emoji: '🏆' },
 ];
 
 // ============================================================================
-// 4. ДОПОМІЖНІ ФУНКЦІЇ
+// 4. ДОПОМІЖНІ ФУНКЦІЇ ТА АНАЛІТИКА КАЛЕНДАРЯ
 // ============================================================================
-const getTodayStr = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-};
-
-const getYesterdayStr = () => {
-  const now = new Date();
-  now.setDate(now.getDate() - 1);
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-};
+const getTodayStr = () => getTodayDateKey();
+const getYesterdayStr = () => getYesterdayDateKey();
 
 const generateInviteCode = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -241,6 +198,7 @@ const createEmptyChildProfile = (name, avatarId, adminUid, inviteCode, preAssign
   childEmail: preAssignedEmail ? preAssignedEmail.trim().toLowerCase() : '',
   childPhotoURL: null,
   stars: 0,
+  diligenceStars: 0,
   xp: 0,
   streak: 0,
   lastActiveDate: null,
@@ -256,15 +214,6 @@ const createEmptyChildProfile = (name, avatarId, adminUid, inviteCode, preAssign
   soundEnabled: true,
   createdAt: getTodayStr(),
 });
-
-const shuffle = (arr) => {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-};
 
 const randomInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 
@@ -294,409 +243,87 @@ const getWeekDays = (activityDates = []) => {
   return res;
 };
 
-const makeNumOptions = (correct, min = 0, max = 100) => {
-  const set = new Set([correct]);
-  while (set.size < 4) {
-    const delta = shuffle([-10, -2, -1, 1, 2, 10])[0];
-    const cand = correct + delta;
-    if (cand >= min && cand <= max && cand !== correct) {
-      set.add(cand);
-    } else {
-      const r = randomInt(min, max);
-      if (r !== correct) set.add(r);
+// Статистика виконання місій за конкретний день календаря
+const getDayProgress = (missionsMap = {}, dateKey) => {
+  let completed = 0;
+  let stars = 0;
+  for (let slot = 0; slot < MISSIONS_PER_DAY; slot++) {
+    const entry = missionsMap?.[makeDayMissionId(dateKey, slot)];
+    if (entry?.stars > 0) {
+      completed += 1;
+      stars += entry.stars;
     }
   }
-  return shuffle(Array.from(set).map(String));
+  return {
+    completed,
+    total: MISSIONS_PER_DAY,
+    stars,
+    maxStars: MISSIONS_PER_DAY * 3,
+    isFull: completed >= MISSIONS_PER_DAY,
+  };
 };
 
-// ============================================================================
-// 5. ГЕНЕРАТОР ЗАВДАНЬ ДЛЯ 2 КЛАСУ (НУШ) — ПО 6 ЗАВДАНЬ НА МІСІЮ
-// ============================================================================
-function generateTasksForMission(missionId) {
-  if (missionId === 'math-1') {
-    // Рахунок до 20 з переходом через десяток (мікс choice та numpad)
-    const pairs = [
-      { a: 8, b: 7, op: '+' },
-      { a: 15, b: 8, op: '-' },
-      { a: 9, b: 6, op: '+' },
-      { a: 13, b: 7, op: '-' },
-      { a: 7, b: 5, op: '+' },
-      { a: 14, b: 6, op: '-' },
-      { a: 8, b: 6, op: '+' },
-      { a: 16, b: 9, op: '-' },
-    ];
-    return shuffle(pairs).slice(0, 6).map((p, idx) => {
-      const ans = p.op === '+' ? p.a + p.b : p.a - p.b;
-      const hint =
-        p.op === '+'
-          ? `Доповни ${p.a} до 10 (додай ${10 - p.a}), а потім додай решту ${p.b - (10 - p.a)}.`
-          : `Відніми від ${p.a} спочатку ${p.a - 10} (до 10), а потім ще ${p.b - (p.a - 10)}.`;
-      return {
-        type: idx % 2 === 1 ? 'numpad' : 'choice',
-        subject: 'math',
-        prompt: idx % 2 === 1 ? 'Введи відповідь на клавіатурі:' : 'Обчисли приклад:',
-        visual: `${p.a} ${p.op} ${p.b} = ?`,
-        visualSize: 'text-5xl font-black text-indigo-700',
-        options: makeNumOptions(ans, 1, 20),
-        answer: String(ans),
-        hint,
-      };
-    });
-  }
+// Зведена статистика дитини по всьому 9-місячному навчальному року
+const computeChildCurriculumStats = (child, academicCalendar) => {
+  const missionsMap = child?.missions || {};
+  let totalCompletedMissions = 0;
+  let studyMissionsDone = 0;
+  let studyMissionsTotal = 0;
+  let weekendMissionsDone = 0;
+  let fullDaysCount = 0;
+  let fullWeekendDaysCount = 0;
 
-  if (missionId === 'math-2') {
-    const pool = [
-      { type: 'choice', prompt: 'Скільки десятків у числі 74?', visual: '74', answer: '7', options: ['7', '4', '70', '11'], hint: 'Перша цифра зліва у двоцифровому числі показує десятки.' },
-      { type: 'choice', prompt: 'Скільки одиниць у числі 58?', visual: '58', answer: '8', options: ['8', '5', '50', '13'], hint: 'Остання цифра справа показує одиниці.' },
-      { type: 'numpad', prompt: 'Запиши число, в якому 6 десятків і 3 одиниці:', visual: '6 дес. + 3 од.', answer: '63', hint: '60 + 3 = 63.' },
-      { type: 'choice', prompt: 'Порівняй числа: 49 ⬜ 51', visual: '49  ⬜  51', answer: '<', options: ['>', '<', '='], hint: 'У числі 49 — 4 десятки, а в 51 — 5 десятків. 49 менше за 51.' },
-      { type: 'choice', prompt: 'Порівняй числа: 82 ⬜ 79', visual: '82  ⬜  79', answer: '>', options: ['>', '<', '='], hint: '8 десятків більше, ніж 7 десятків.' },
-      { type: 'numpad', prompt: 'Яке число стоїть між 89 і 91?', visual: '89, ❓, 91', answer: '90', hint: 'Після 89 йде кругле число 90.' },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'math',
-      visualSize: 'text-5xl font-black text-blue-700',
-      options: t.options ? shuffle(t.options) : [],
-    }));
-  }
+  const monthStats = academicCalendar.months.map((m) => {
+    let mStudyDone = 0;
+    let mStudyTotal = 0;
+    let mWeekendDone = 0;
+    let mFullDays = 0;
 
-  if (missionId === 'math-3') {
-    const examples = [
-      { a: 42, b: 25, op: '+' },
-      { a: 68, b: 34, op: '-' },
-      { a: 50, b: 37, op: '+' },
-      { a: 89, b: 40, op: '-' },
-      { a: 31, b: 46, op: '+' },
-      { a: 75, b: 23, op: '-' },
-    ];
-    return shuffle(examples).map((e, idx) => {
-      const ans = e.op === '+' ? e.a + e.b : e.a - e.b;
-      return {
-        type: idx % 2 === 1 ? 'numpad' : 'choice',
-        subject: 'math',
-        prompt: 'Обчисли вираз (десятки з десятками, одиниці з одиницями):',
-        visual: `${e.a} ${e.op} ${e.b} = ?`,
-        visualSize: 'text-5xl font-black text-indigo-700',
-        options: makeNumOptions(ans, 10, 99),
-        answer: String(ans),
-        hint: `Спочатку виконай дію з десятками, а потім з одиницями. Відповідь: ${ans}.`,
-      };
-    });
-  }
+    for (const d of m.days) {
+      const dp = getDayProgress(missionsMap, d.dateKey);
+      totalCompletedMissions += dp.completed;
+      if (dp.isFull) {
+        fullDaysCount += 1;
+        mFullDays += 1;
+      }
+      if (d.isWeekend) {
+        weekendMissionsDone += dp.completed;
+        mWeekendDone += dp.completed;
+        if (dp.isFull) fullWeekendDaysCount += 1;
+      } else {
+        studyMissionsDone += dp.completed;
+        studyMissionsTotal += MISSIONS_PER_DAY;
+        mStudyDone += dp.completed;
+        mStudyTotal += MISSIONS_PER_DAY;
+      }
+    }
 
-  if (missionId === 'math-4') {
-    const examples = [
-      { a: 37, b: 8, op: '+' },
-      { a: 52, b: 9, op: '-' },
-      { a: 46, b: 27, op: '+' },
-      { a: 64, b: 18, op: '-' },
-      { a: 28, b: 15, op: '+' },
-      { a: 71, b: 26, op: '-' },
-    ];
-    return shuffle(examples).map((e, idx) => {
-      const ans = e.op === '+' ? e.a + e.b : e.a - e.b;
-      return {
-        type: idx % 2 === 0 ? 'choice' : 'numpad',
-        subject: 'math',
-        prompt: 'Обчисли приклад з переходом через десяток:',
-        visual: `${e.a} ${e.op} ${e.b} = ?`,
-        visualSize: 'text-5xl font-black text-rose-600',
-        options: makeNumOptions(ans, 10, 99),
-        answer: String(ans),
-        hint: `Розклади друге число на зручні частини. Правильна відповідь — ${ans}.`,
-      };
-    });
-  }
+    return {
+      index: m.index,
+      name: m.name,
+      emoji: m.emoji,
+      studyDone: mStudyDone,
+      studyTotal: mStudyTotal,
+      weekendDone: mWeekendDone,
+      fullDays: mFullDays,
+      pct: mStudyTotal > 0 ? Math.min(100, Math.round((mStudyDone / mStudyTotal) * 100)) : 0,
+    };
+  });
 
-  if (missionId === 'math-5') {
-    const pool = [
-      { type: 'choice', prompt: 'Скільки сантиметрів у 3 дм?', visual: '📏 3 дм = ❓ см', answer: '30 см', options: ['30 см', '3 см', '300 см', '13 см'], hint: '1 дм = 10 см, отже 3 дм = 30 см.' },
-      { type: 'choice', prompt: 'Скільки дециметрів у 1 метрі?', visual: '📏 1 м = ❓ дм', answer: '10 дм', options: ['10 дм', '100 дм', '5 дм', '20 дм'], hint: 'В одному метрі рівно 10 дециметрів.' },
-      { type: 'numpad', prompt: 'Скільки хвилин в 1 годині?', visual: '⏰ 1 год = ❓ хв', answer: '60', hint: 'Хвилинна стрілка робить повне коло за 60 хвилин.' },
-      { type: 'choice', prompt: 'Було 50 грн. Купили зошит за 18 грн. Скільки здачі залишилось?', visual: '💵 50 грн - 18 грн', answer: '32 грн', options: ['32 грн', '38 грн', '42 грн', '22 грн'], hint: '50 - 10 = 40, і 40 - 8 = 32 грн.' },
-      { type: 'numpad', prompt: 'Знайди периметр трикутника зі сторонами 4 см, 5 см і 6 см:', visual: '🔺 4 см, 5 см, 6 см', answer: '15', hint: 'Периметр — це сума всіх сторін: 4 + 5 + 6 = 15.' },
-      { type: 'numpad', prompt: 'Знайди периметр квадрата зі стороною 5 см:', visual: '🟦 сторона 5 см', answer: '20', hint: 'У квадрата 4 рівні сторони: 5 + 5 + 5 + 5 = 20.' },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'math',
-      visualSize: 'text-3xl sm:text-4xl font-black text-indigo-700',
-      options: t.options ? shuffle(t.options) : [],
-    }));
-  }
+  const yearProgressPct =
+    studyMissionsTotal > 0 ? Math.min(100, Math.round((studyMissionsDone / studyMissionsTotal) * 100)) : 0;
 
-  if (missionId === 'math-6') {
-    const pool = [
-      { type: 'choice', prompt: 'Заміни додавання множенням: 4 + 4 + 4', visual: '4 + 4 + 4', answer: '4 × 3', options: ['4 × 3', '4 × 4', '3 × 3', '4 + 3'], hint: 'Число 4 повторюється 3 рази, отже це 4 × 3.' },
-      { type: 'numpad', prompt: 'Обчисли: 2 × 7 = ?', visual: '2 × 7 = ?', answer: '14', hint: '7 + 7 = 14.' },
-      { type: 'numpad', prompt: 'Обчисли: 3 × 6 = ?', visual: '3 × 6 = ?', answer: '18', hint: '6 + 6 + 6 = 18.' },
-      { type: 'choice', prompt: 'Обчисли: 4 × 5 = ?', visual: '4 × 5 = ?', answer: '20', options: ['20', '16', '25', '15'], hint: 'П’ять разів по 4 — це 20.' },
-      { type: 'choice', prompt: 'Обчисли ділення: 16 : 2 = ?', visual: '16 : 2 = ?', answer: '8', options: ['8', '6', '9', '7'], hint: 'Яке число треба помножити на 2, щоб отримати 16? Це 8.' },
-      { type: 'numpad', prompt: 'Обчисли ділення: 25 : 5 = ?', visual: '25 : 5 = ?', answer: '5', hint: '5 × 5 = 25, тому 25 : 5 = 5.' },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'math',
-      visualSize: 'text-5xl font-black text-blue-700',
-      options: t.options ? shuffle(t.options) : [],
-    }));
-  }
-
-  if (missionId === 'math-7') {
-    const pool = [
-      {
-        type: 'choice',
-        prompt: 'На станції було 14 ракет 🚀, а супутників — на 6 менше. Скільки супутників було на станції?',
-        visual: '🚀 14   |   🛰️ на 6 менше',
-        answer: '8',
-        options: ['8', '20', '7', '9'],
-        hint: '«На 6 менше» означає віднімання: 14 - 6 = 8.',
-      },
-      {
-        type: 'numpad',
-        prompt: 'У першій коробці 12 батарейок, а в другій — на 5 більше. Скільки батарейок у другій коробці?',
-        visual: '🔋 12  +  5',
-        answer: '17',
-        hint: '«На 5 більше» означає додавання: 12 + 5 = 17.',
-      },
-      {
-        type: 'choice',
-        prompt: 'Задача на 2 дії: У космонавта було 20 кристалів. 6 він віддав другу, а потім знайшов ще 4. Скільки кристалів стало?',
-        visual: '💎 20 ➡️ -6 ➡️ +4',
-        answer: '18',
-        options: ['18', '10', '22', '16'],
-        hint: '1) 20 - 6 = 14. 2) 14 + 4 = 18.',
-      },
-      {
-        type: 'choice',
-        prompt: 'На одній планеті 15 роботів, а на другій — 9. На скільки більше роботів на першій планеті?',
-        visual: '🤖 15  vs  🤖 9',
-        answer: 'На 6',
-        options: ['На 6', 'На 5', 'На 7', 'На 24'],
-        hint: 'Щоб дізнатися, на скільки одне число більше за інше, треба від більшого відняти менше: 15 - 9 = 6.',
-      },
-      {
-        type: 'numpad',
-        prompt: 'У 3 космонавтів по 4 яблука. Скільки всього яблук у космонавтів?',
-        visual: '👨‍🚀🍎🍎🍎🍎 × 3',
-        answer: '12',
-        hint: '4 × 3 = 12 яблук.',
-      },
-      {
-        type: 'choice',
-        prompt: 'Задача на 2 дії: На полиці стояло 8 книг про космос і 7 книг про динозаврів. 5 книг взяли почитати. Скільки залишилось?',
-        visual: '📚 (8 + 7) - 5',
-        answer: '10',
-        options: ['10', '15', '11', '9'],
-        hint: '1) 8 + 7 = 15 книг було. 2) 15 - 5 = 10 залишилось.',
-      },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'math',
-      visualSize: 'text-3xl font-bold text-indigo-700',
-      options: t.options ? shuffle(t.options) : [],
-    }));
-  }
-
-  if (missionId === 'lang-1') {
-    const pool = [
-      { type: 'choice', prompt: 'Скільки голосних звуків у слові «РАКЕТА»?', visual: '🚀 РАКЕТА', answer: '3', options: ['3', '2', '4', '6'], hint: 'Голосні у цьому слові: А, Е, А — разом 3.' },
-      { type: 'choice', prompt: 'Яка літера завжди позначає м’якість попереднього приголосного?', visual: '🔤', answer: 'Ь (м’який знак)', options: ['Ь (м’який знак)', 'А', 'О', 'У'], hint: 'М’який знак (ь) не має свого звука, але пом’якшує приголосний.' },
-      { type: 'choice', prompt: 'Яке слово стоїть ПЕРШИМ за алфавітом?', visual: 'А, Б, В, Г...', answer: 'Абрикос', options: ['Абрикос', 'Банан', 'Вишня', 'Груша'], hint: 'Алфавіт починається з літери А.' },
-      { type: 'choice', prompt: 'Яка літера стоїть в алфавіті після літери «Д»?', visual: 'А, Б, В, Г, Ґ, Д, ❓', answer: 'Е', options: ['Е', 'Є', 'Ж', 'З'], hint: 'Після Д в українському алфавіті йде Е.' },
-      { type: 'choice', prompt: 'У якому слові перший приголосний звук М’ЯКИЙ?', visual: '🦁 / 🦊', answer: 'Ліс', options: ['Ліс', 'Кіт', 'Мак', 'Сон'], hint: 'Перед літерою «і» приголосний [л’] звучить м’яко (Ліс).' },
-      { type: 'sequence', prompt: 'Розташуй слова в алфавітному порядку:', visual: '🔤', targetSequence: ['Весна', 'Зима', 'Літо'], options: ['Літо', 'Весна', 'Зима'], answer: 'ВеснаЗимаЛіто', hint: 'Дивись на перші літери: В, потім З, потім Л.' },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'lang',
-      visualSize: 'text-4xl font-black text-emerald-700',
-      options: shuffle(t.options),
-    }));
-  }
-
-  if (missionId === 'lang-2') {
-    const pool = [
-      { type: 'choice', prompt: 'Як правильно поділити слово «ЗЕМЛЯ» для переносу?', visual: '🌍 ЗЕМЛЯ', answer: 'Зем-ля', options: ['Зем-ля', 'Зе-мля', 'З-емля', 'Земл-я'], hint: 'Слова переносяться по складах, одну букву не відриваємо.' },
-      { type: 'choice', prompt: 'Який склад наголошений у слові «СО-НЕЧ-КО»?', visual: '☀️ СОНЕЧКО', answer: 'СО (1-й)', options: ['СО (1-й)', 'НЕЧ (2-й)', 'КО (3-й)'], hint: 'Поклич слово: СО́нечко! Наголос падає на перший склад.' },
-      { type: 'choice', prompt: 'У якому слові потрібно поставити АПОСТРОФ?', visual: '✍️', answer: 'М’яч', options: ['М’яч', 'Сніг', 'День', 'Ліс'], hint: 'Після «м» перед «я» чуємо роздільну вимову — м’яч.' },
-      { type: 'choice', prompt: 'Яке слово НЕ МОЖНА переносити з рядка в рядок?', visual: '🚫', answer: 'Осінь', options: ['Осінь', 'Школа', 'Книга', 'Ракета'], hint: 'У слові «О-сінь» перший склад складається з однієї літери, яку не можна залишати в рядку.' },
-      { type: 'choice', prompt: 'Скільки складів у слові «УКРАЇНА»?', visual: '🇺🇦 УКРАЇНА', answer: '4', options: ['4', '3', '5', '2'], hint: 'У-кра-ї-на — 4 голосних, отже 4 склади.' },
-      { type: 'choice', prompt: 'Обери слово, написане правильно:', visual: '🐦', answer: 'Солов’ї', options: ['Солов’ї', 'Соловї', 'Соловьї'], hint: 'Після «в» перед «ї» пишемо апостроф: солов’ї.' },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'lang',
-      visualSize: 'text-4xl font-black text-emerald-700',
-      options: shuffle(t.options),
-    }));
-  }
-
-  if (missionId === 'lang-3') {
-    const pool = [
-      { type: 'choice', prompt: 'Яке це речення за метою висловлювання: «Чи любиш ти дивитися на зорі?»', visual: '❓', answer: 'Питальне', options: ['Питальне', 'Розповідне', 'Спонукальне'], hint: 'У реченні про щось запитують і в кінці стоїть знак «?».' },
-      { type: 'choice', prompt: 'Який знак поставимо в кінці: «Яка неймовірна комета пролетіла ⬜»', visual: '☄️', answer: '!', options: ['!', '?', '.'], hint: 'Це речення передає сильне захоплення — ставимо знак оклику!' },
-      { type: 'choice', prompt: 'Обери правильний запис назви нашої столиці:', visual: '🇺🇦', answer: 'місто Київ', options: ['місто Київ', 'Місто київ', 'місто київ'], hint: 'Назви міст завжди пишуться з великої літери.' },
-      { type: 'choice', prompt: 'Обери правильний запис клички тварини:', visual: '🐶', answer: 'песик Сірко', options: ['песик Сірко', 'песик сірко', 'Песик сірко'], hint: 'Клички тварин завжди пишуться з великої літери.' },
-      { type: 'choice', prompt: 'Обери правильний запис назви річки:', visual: '🌊', answer: 'річка Дніпро', options: ['річка Дніпро', 'річка дніпро', 'Річка дніпро'], hint: 'Назви річок — це власні назви, пишемо з великої літери.' },
-      { type: 'choice', prompt: 'Яке речення написане без помилок?', visual: '✍️', answer: 'Тарас поїхав у Львів.', options: ['Тарас поїхав у Львів.', 'Тарас поїхав у львів.', 'тарас поїхав у Львів.'], hint: 'Імена людей та назви міст пишемо з великої літери.' },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'lang',
-      visualSize: 'text-5xl',
-      options: shuffle(t.options),
-    }));
-  }
-
-  if (missionId === 'lang-4') {
-    const pool = [
-      { type: 'choice', prompt: 'На яке питання відповідає слово «КОСМОНАВТ»?', visual: '👨‍🚀', answer: 'Хто?', options: ['Хто?', 'Що?', 'Який?', 'Що робить?'], hint: 'Космонавт — це істота (людина), тому ставимо питання Хто?' },
-      { type: 'choice', prompt: 'На яке питання відповідає слово «ПЛАНЕТА»?', visual: '🪐', answer: 'Що?', options: ['Що?', 'Хто?', 'Яка?', 'Що робить?'], hint: 'Планета — неістота, тому питання Що?' },
-      { type: 'choice', prompt: 'Обери слово — НАЗВУ ОЗНАКИ (який? яка? яке?):', visual: '✨', answer: 'Швидкий', options: ['Швидкий', 'Біжить', 'Ракета', 'Сонце'], hint: 'Який? — Швидкий! Це ознака предмета.' },
-      { type: 'choice', prompt: 'Обери слово — НАЗВУ ДІЇ (що робить?):', visual: '🏃‍♂️', answer: 'Летить', options: ['Летить', 'Зелений', 'Комета', 'Зірка'], hint: 'Що робить? — Летить! Це дія.' },
-      { type: 'choice', prompt: 'Яке слово описує ознаку слова «СОНЦЕ»?', visual: '☀️', answer: 'Яскраве', options: ['Яскраве', 'Світить', 'Небо', 'Промінь'], hint: 'Сонце (яке?) — яскраве.' },
-      { type: 'choice', prompt: 'До якої групи належить слово «МАЛЮЄ»?', visual: '🎨', answer: 'Слово-дія', options: ['Слово-дія', 'Назва предмета', 'Назва ознаки'], hint: 'Малює відповідає на питання «що робить?» — це дія.' },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'lang',
-      visualSize: 'text-5xl',
-      options: shuffle(t.options),
-    }));
-  }
-
-  if (missionId === 'lang-5') {
-    const pool = [
-      {
-        type: 'choice',
-        readingText: 'У суботу Данилко разом із татом майстрував модель ракети. Вони вирізали корпус із картону і пофарбували його у срібний колір. На ракеті хлопчик намалював синьо-жовтий прапор. Ввечері вони поставили модель на полицю біля вікна.',
-        prompt: 'Якого кольору стала модель ракети?',
-        visual: '🚀🎨',
-        answer: 'Срібного',
-        options: ['Срібного', 'Червоного', 'Зеленого', 'Чорного'],
-        hint: 'Перечитай друге речення тексту.',
-      },
-      {
-        type: 'choice',
-        readingText: 'Дельфіни — дуже розумні морські тварини. Вони живуть у зграях і завжди допомагають одне одному в біді. Дельфіни спілкуються за допомогою спеціальних звуків і свисту. Люди часто бачать, як вони весело вистрибують із води.',
-        prompt: 'Як спілкуються дельфіни?',
-        visual: '🐬🌊',
-        answer: 'Звуками і свистом',
-        options: ['Звуками і свистом', 'Словами', 'Лише рухами хвоста', 'Вони мовчать'],
-        hint: 'Подивися на третє речення тексту.',
-      },
-      {
-        type: 'choice',
-        readingText: 'Восени білочка готується до холодної зими. Вона збирає горішки, жолуді та сушить грибочки на гілках. Усі запаси звірятко ховає у своєму теплому дуплі. Взимку білочка не спить, а ласує припасами.',
-        prompt: 'Де білочка ховає свої запаси?',
-        visual: '🐿️🌰',
-        answer: 'У дуплі',
-        options: ['У дуплі', 'Під снігом', 'У норі під землею', 'У гнізді'],
-        hint: 'У третьому реченні сказано, куди вона ховає запаси.',
-      },
-      {
-        type: 'choice',
-        readingText: 'Восени білочка готується до холодної зими. Вона збирає горішки, жолуді та сушить грибочки на гілках. Взимку білочка не спить, а ласує припасами.',
-        prompt: 'Яка головна думка цього тексту?',
-        visual: '🐿️❄️',
-        answer: 'Білочка дбайливо готується до зими',
-        options: ['Білочка дбайливо готується до зими', 'Білочка спить усю зиму', 'Восени опадає листя', 'Гриби ростуть на деревах'],
-        hint: 'Подумай, про що розповідається в усьому тексті загалом.',
-      },
-      {
-        type: 'choice',
-        readingText: 'Одного разу астроном побачив у телескоп нову комету. Вона мала довгий яскравий хвіст, що світився у темному небі. Комета летіла дуже швидко повз планету Марс.',
-        prompt: 'Через який прилад астроном побачив комету?',
-        visual: '🔭☄️',
-        answer: 'Через телескоп',
-        options: ['Через телескоп', 'Через мікроскоп', 'Через окуляри', 'Через бінокль'],
-        hint: 'Прочитай перше речення тексту.',
-      },
-      {
-        type: 'choice',
-        readingText: 'Бджоли — справжні трудівниці. За один день одна бджілка може облетіти сотні квітів, щоб зібрати солодкий нектар. З нектару у вулику бджоли роблять корисний мед.',
-        prompt: 'З чого бджоли роблять мед?',
-        visual: '🐝🍯',
-        answer: 'З нектару',
-        options: ['З нектару', 'З води', 'З листя', 'З цукру'],
-        hint: 'Дивись останнє речення тексту.',
-      },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'lang',
-      visualSize: 'text-5xl',
-      options: shuffle(t.options),
-    }));
-  }
-
-  if (missionId === 'logic-1') {
-    const pool = [
-      { type: 'numpad', prompt: 'Продовж числовий ряд: 12, 16, 20, ❓', visual: '12, 16, 20, ❓', answer: '24', hint: 'Кожне наступне число збільшується на 4 (20 + 4 = 24).' },
-      { type: 'numpad', prompt: 'Продовж числовий ряд: 45, 40, 35, ❓', visual: '45, 40, 35, ❓', answer: '30', hint: 'Числа зменшуються на 5 (35 - 5 = 30).' },
-      { type: 'choice', prompt: 'Знайди зайве слово за ознакою:', visual: '🔍', answer: 'Дельфін', options: ['Дельфін', 'Щука', 'Карась', 'Акула'], hint: 'Три — це риби, а дельфін — ссавець!' },
-      { type: 'choice', prompt: 'Задача на кмітливість: На столі горіло 5 свічок. 2 свічки погасили. Скільки свічок залишилось на столі?', visual: '🕯️🕯️🕯️🕯️🕯️', answer: '5 (2 просто згасли)', options: ['5 (2 просто згасли)', '3', '2', '0'], hint: 'Свічки нікуди не зникли зі столу — вони просто перестали горіти!' },
-      { type: 'choice', prompt: 'Петрик вищий за Іванка, а Іванко вищий за Максима. Хто найвищий?', visual: '👦 👦 👦', answer: 'Петрик', options: ['Петрик', 'Іванко', 'Максим'], hint: 'Петрик вищий за Іванка, який уже вищий за Максима.' },
-      { type: 'choice', prompt: 'Яка фігура зайва: Квадрат, Трикутник, Круг, Прямокутник?', visual: '🟦 🔺 🟢 ▭', answer: 'Круг', options: ['Круг', 'Квадрат', 'Трикутник', 'Прямокутник'], hint: 'У круга немає кутів, а в інших фігур є.' },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'logic',
-      visualSize: 'text-4xl font-black text-amber-700',
-      options: t.options ? shuffle(t.options) : [],
-    }));
-  }
-
-  if (missionId === 'logic-2') {
-    const pool = [
-      { type: 'choice', prompt: 'Скільки місяців має один рік?', visual: '📅', answer: '12', options: ['12', '10', '4', '7'], hint: 'У році 4 пори року по 3 місяці: 4 × 3 = 12.' },
-      { type: 'choice', prompt: 'Який місяць іде після вересня?', visual: '🍂', answer: 'Жовтень', options: ['Жовтень', 'Листопад', 'Серпень', 'Грудень'], hint: 'Осінні місяці: вересень, жовтень, листопад.' },
-      { type: 'choice', prompt: 'На який сигнал світлофора можна переходити дорогу?', visual: '🚦', answer: 'Зелений', options: ['Зелений', 'Червоний', 'Жовтий'], hint: 'Зелений сигнал дозволяє рух, але все одно подивись ліворуч і праворуч!' },
-      { type: 'choice', prompt: 'Що є Державним Гербом України?', visual: '🇺🇦', answer: 'Тризуб', options: ['Тризуб', 'Калина', 'Лелека', 'Соняшник'], hint: 'Золотий Тризуб на синьому щиті — Державний Герб України.' },
-      { type: 'choice', prompt: 'За яким номером телефону викликають пожежно-рятувальну службу?', visual: '🚒', answer: '101', options: ['101', '102', '103', '104'], hint: '101 — пожежні, 102 — поліція, 103 — швидка.' },
-      { type: 'choice', prompt: 'Яке явище природи буває ТІЛЬКИ взимку?', visual: '❄️', answer: 'Заметіль', options: ['Заметіль', 'Веселка', 'Дощ', 'Туман'], hint: 'Заметіль — це сильний вітер зі снігом.' },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'logic',
-      visualSize: 'text-5xl',
-      options: shuffle(t.options),
-    }));
-  }
-
-  if (missionId === 'logic-3') {
-    const pool = [
-      { type: 'choice', prompt: 'Як англійською буде число «15»?', visual: '🇬🇧 15', answer: 'Fifteen', options: ['Fifteen', 'Five', 'Fifty', 'Fourteen'], hint: '5 — five, а 15 — fifteen.' },
-      { type: 'choice', prompt: 'Який це колір: «GREEN»?', visual: '🎨 GREEN', answer: 'Зелений 🟢', options: ['Зелений 🟢', 'Синій 🔵', 'Жовтий 🟡', 'Червоний 🔴'], hint: 'Green — зелений (як трава).' },
-      { type: 'choice', prompt: 'Як перекладається слово «BROTHER»?', visual: '👦', answer: 'Брат', options: ['Брат', 'Сестра', 'Тато', 'Дідусь'], hint: 'Brother — брат, sister — сестра.' },
-      { type: 'choice', prompt: 'Обери переклад слова «PENCIL»:', visual: '✏️', answer: 'Олівець', options: ['Олівець', 'Книга', 'Рюкзак', 'Парта'], hint: 'Pencil — це олівець.' },
-      { type: 'choice', prompt: 'Як відповісти на запитання «What is your name?»', visual: '👋', answer: 'My name is ...', options: ['My name is ...', 'I am seven', 'Goodbye!', 'Thank you!'], hint: 'Запитують, як тебе звати, тому відповідаємо: My name is...' },
-      { type: 'choice', prompt: 'Хто такий «ELEPHANT»?', visual: '🐾', answer: 'Слон 🐘', options: ['Слон 🐘', 'Лев 🦁', 'Мавпа 🐒', 'Ведмідь 🐻'], hint: 'Elephant — великий слон.' },
-    ];
-    return shuffle(pool).map((t) => ({
-      ...t,
-      subject: 'logic',
-      visualSize: 'text-4xl font-black text-indigo-700',
-      options: shuffle(t.options),
-    }));
-  }
-
-  // Місія дня (5 випадкових завдань з усіх 3 світів)
-  if (missionId === 'daily-quest') {
-    return [
-      generateTasksForMission('math-1')[0],
-      generateTasksForMission('math-6')[0],
-      generateTasksForMission('lang-3')[0],
-      generateTasksForMission('lang-4')[0],
-      generateTasksForMission('logic-1')[0],
-    ];
-  }
-
-  return [];
-}
+  return {
+    totalCompletedMissions,
+    studyMissionsDone,
+    studyMissionsTotal,
+    weekendMissionsDone,
+    fullDaysCount,
+    fullWeekendDaysCount,
+    yearProgressPct,
+    monthStats,
+  };
+};
 
 // ============================================================================
 // 6. КОМПОНЕНТ КОНФЕТТІ
@@ -763,11 +390,18 @@ export default function App() {
   const [checkingInvite, setCheckingInvite] = useState(false);
   const [urlInviteCode, setUrlInviteCode] = useState(null);
 
-  // Стан дитячого інтерфейсу
-  const [childTab, setChildTab] = useState('home'); // 'home' | 'daily' | 'progress' | 'achievements' | 'play'
+  // Календар 9-місячного навчального року (Вересень – Травень)
+  const academicCalendar = useMemo(() => buildAcademicCalendar(new Date()), []);
+
+  // Стан дитячого інтерфейсу (початкова сторінка — поточний день)
+  const [childTab, setChildTab] = useState('today'); // 'today' | 'calendar' | 'progress' | 'achievements' | 'play'
+  const [selectedDateKey, setSelectedDateKey] = useState(() => academicCalendar.defaultDayKey);
+  const [calendarMonthIndex, setCalendarMonthIndex] = useState(
+    () => academicCalendar.dayMap[academicCalendar.defaultDayKey]?.monthIndex ?? 0
+  );
   const [showAvatarModal, setShowAvatarModal] = useState(false);
-  const [selectedModuleId, setSelectedModuleId] = useState('math');
   const [activeMission, setActiveMission] = useState(null);
+  const [missionAttempt, setMissionAttempt] = useState(0);
   const [tasks, setTasks] = useState([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [mistakes, setMistakes] = useState(0);
@@ -778,6 +412,16 @@ export default function App() {
   const [missionComplete, setMissionComplete] = useState(null);
   const [sessionStats, setSessionStats] = useState({ math: [0, 0], lang: [0, 0], logic: [0, 0] });
   const [achievementToast, setAchievementToast] = useState(null);
+
+  const selectedDayInfo = useMemo(
+    () => academicCalendar.dayMap[selectedDateKey] || academicCalendar.allDays[0],
+    [academicCalendar, selectedDateKey]
+  );
+
+  const selectedDayMissions = useMemo(
+    () => getMissionsForDay(selectedDayInfo),
+    [selectedDayInfo]
+  );
 
   // Стан адмін-панелі
   const [selectedAdminChildId, setSelectedAdminChildId] = useState(null);
@@ -921,7 +565,7 @@ export default function App() {
       setUrlInviteCode(null);
       setInviteInput('');
       clearInviteParamFromUrl();
-      setChildTab('home');
+      setChildTab('today');
       return true;
     } catch (err) {
       console.error('Помилка прив’язки за кодом:', err);
@@ -1150,7 +794,8 @@ export default function App() {
     setBoundChildDocId(null);
     setAdminPreviewChildId(null);
     setSelectedAdminChildId(null);
-    setChildTab('home');
+    setChildTab('today');
+    setSelectedDateKey(academicCalendar.defaultDayKey);
     setAuthError('');
     setAuthInfo('');
     setDbError('');
@@ -1224,11 +869,28 @@ export default function App() {
   // ============================================================================
   // 9. ІГРОВА ЛОГІКА ПРОХОДЖЕННЯ МІСІЙ ТА НАРАХУВАННЯ ДОСЯГНЕНЬ
   // ============================================================================
-  const startMission = (mission) => {
+  const openCalendarDay = (dateKey) => {
+    const info = academicCalendar.dayMap[dateKey];
+    if (!info) return;
+    if (activeChild?.soundEnabled) soundFX.playClick();
+    setSelectedDateKey(dateKey);
+    setCalendarMonthIndex(info.monthIndex);
+    setChildTab('today');
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const shiftSelectedDay = (delta) => {
+    if (!selectedDayInfo) return;
+    const next = academicCalendar.allDays[selectedDayInfo.globalIndex + delta];
+    if (next) openCalendarDay(next.dateKey);
+  };
+
+  const startMission = (mission, attempt = 0) => {
     if (!activeChild) return;
     if (activeChild.soundEnabled) soundFX.playClick();
-    const generated = generateTasksForMission(mission.id);
+    const generated = generateTasksForDayMission(mission, attempt);
     setActiveMission(mission);
+    setMissionAttempt(attempt);
     setTasks(generated);
     setCurrentIdx(0);
     setMistakes(0);
@@ -1243,10 +905,31 @@ export default function App() {
 
   const finishMission = async (finalMistakes, finalStats) => {
     if (!activeChild || !activeMission) return;
-    const isDaily = activeMission.id === 'daily-quest';
+    const isWeekendBonus = Boolean(activeMission.isWeekendBonus);
     const starsEarned = finalMistakes === 0 ? 3 : finalMistakes <= 2 ? 2 : 1;
-    const bonusStars = isDaily ? 6 : starsEarned;
-    const xpEarned = isDaily ? 50 : starsEarned * 15 + 15;
+
+    const prevEntry = activeChild.missions?.[activeMission.id];
+    const prevStars = prevEntry?.stars || 0;
+    const isFirstCompletion = prevStars === 0;
+    const improvedStars = Math.max(0, starsEarned - prevStars);
+
+    let bonusStars = 0;
+    let diligenceBonus = 0;
+    let xpEarned = 0;
+
+    if (isFirstCompletion) {
+      diligenceBonus = isWeekendBonus ? starsEarned : 0; // ×2 зірки у вихідний за старанність!
+      bonusStars = starsEarned + diligenceBonus;
+      xpEarned = isWeekendBonus ? starsEarned * 20 + 35 : starsEarned * 15 + 15;
+    } else if (improvedStars > 0) {
+      diligenceBonus = isWeekendBonus ? improvedStars : 0;
+      bonusStars = improvedStars + diligenceBonus + 1;
+      xpEarned = isWeekendBonus ? 35 : 25;
+    } else {
+      diligenceBonus = isWeekendBonus ? 1 : 0;
+      bonusStars = 1 + diligenceBonus;
+      xpEarned = isWeekendBonus ? 20 : 15;
+    }
 
     const todayStr = getTodayStr();
     const yesterdayStr = getYesterdayStr();
@@ -1258,14 +941,14 @@ export default function App() {
       newStreak = activeChild.lastActiveDate === yesterdayStr ? newStreak + 1 : 1;
     }
 
-    const updatedMissions = { ...(activeChild.missions || {}) };
-    if (!isDaily) {
-      const prevStars = updatedMissions[activeMission.id]?.stars || 0;
-      updatedMissions[activeMission.id] = {
+    const updatedMissions = {
+      ...(activeChild.missions || {}),
+      [activeMission.id]: {
         stars: Math.max(prevStars, starsEarned),
         lastPlayed: todayStr,
-      };
-    }
+        isWeekendBonus,
+      },
+    };
 
     const prevStats = activeChild.stats || {
       math: { correct: 0, total: 0 },
@@ -1289,10 +972,25 @@ export default function App() {
     };
 
     const newStarsTotal = (activeChild.stars || 0) + bonusStars;
+    const newDiligenceStars = (activeChild.diligenceStars || 0) + diligenceBonus;
     const newXpTotal = (activeChild.xp || 0) + xpEarned;
 
-    const completedIds = Object.keys(updatedMissions).filter((k) => updatedMissions[k]?.stars > 0);
-    const langDoneCount = completedIds.filter((id) => id.startsWith('lang-')).length;
+    const updatedChildDraft = {
+      ...activeChild,
+      stars: newStarsTotal,
+      diligenceStars: newDiligenceStars,
+      xp: newXpTotal,
+      streak: newStreak,
+      lastActiveDate: todayStr,
+      activityDates: newDates,
+      missions: updatedMissions,
+      stats: mergedStats,
+    };
+
+    const summary = computeChildCurriculumStats(updatedChildDraft, academicCalendar);
+    const currentDayProg = activeMission.dateKey
+      ? getDayProgress(updatedMissions, activeMission.dateKey)
+      : { isFull: false };
 
     const updatedAchievements = { ...(activeChild.achievements || {}) };
     const newlyUnlocked = [];
@@ -1304,35 +1002,22 @@ export default function App() {
       }
     };
 
-    checkAch('first-start', completedIds.length >= 1 || isDaily);
+    checkAch('first-start', summary.totalCompletedMissions >= 1);
+    checkAch('full-day', currentDayProg.isFull || summary.fullDaysCount >= 1);
+    checkAch('weekend-diligence', isWeekendBonus || summary.weekendMissionsDone >= 1);
+    checkAch('weekend-hero', summary.fullWeekendDaysCount >= 1);
     checkAch('no-mistakes', finalMistakes === 0);
-    checkAch('daily-hero', isDaily);
     checkAch('streak-3', newStreak >= 3);
     checkAch('streak-7', newStreak >= 7);
-    checkAch(
-      'hundred-lord',
-      updatedMissions['math-2']?.stars > 0 &&
-        updatedMissions['math-3']?.stars > 0 &&
-        updatedMissions['math-4']?.stars > 0
-    );
-    checkAch('mult-master', updatedMissions['math-6']?.stars > 0);
-    checkAch('word-expert', langDoneCount >= 3);
-    checkAch('space-reader', updatedMissions['lang-5']?.stars > 0);
-    checkAch('polyglot', updatedMissions['logic-3']?.stars > 0);
-    checkAch('stars-30', newStarsTotal >= 30);
-    checkAch('universal-hero', completedIds.length >= ALL_MISSIONS.length);
+    checkAch('streak-14', newStreak >= 14);
+    checkAch('missions-35', summary.totalCompletedMissions >= 35);
+    checkAch('missions-100', summary.totalCompletedMissions >= 100);
+    checkAch('stars-100', newStarsTotal >= 100);
+    checkAch('year-master', summary.totalCompletedMissions >= 300);
 
     const updatedChild = {
-      ...activeChild,
-      stars: newStarsTotal,
-      xp: newXpTotal,
-      streak: newStreak,
-      lastActiveDate: todayStr,
-      activityDates: newDates,
-      dailyQuestCompletedDate: isDaily ? todayStr : activeChild.dailyQuestCompletedDate,
-      missions: updatedMissions,
+      ...updatedChildDraft,
       achievements: updatedAchievements,
-      stats: mergedStats,
     };
 
     await saveChildProfile(updatedChild);
@@ -1347,7 +1032,14 @@ export default function App() {
       setTimeout(() => setAchievementToast(null), 4000);
     }
 
-    setMissionComplete({ starsEarned, bonusStars, xpEarned });
+    setMissionComplete({
+      starsEarned,
+      bonusStars,
+      diligenceBonus,
+      xpEarned,
+      isWeekendBonus,
+      dayNowFull: currentDayProg.isFull,
+    });
   };
 
   const handleCorrectTask = () => {
@@ -1643,10 +1335,11 @@ export default function App() {
         ? `${window.location.origin}${window.location.pathname}?invite=${selectedAdminChild.inviteCode}`
         : '';
 
-    const completedCount = selectedAdminChild
-      ? Object.keys(selectedAdminChild.missions || {}).filter((k) => selectedAdminChild.missions[k]?.stars > 0).length
-      : 0;
-    const progressPct = Math.round((completedCount / ALL_MISSIONS.length) * 100);
+    const selectedSummary = selectedAdminChild
+      ? computeChildCurriculumStats(selectedAdminChild, academicCalendar)
+      : null;
+    const completedCount = selectedSummary?.totalCompletedMissions || 0;
+    const progressPct = selectedSummary?.yearProgressPct || 0;
 
     const sortedLeaderboard = [...adminChildren].sort((a, b) => (b.xp || 0) - (a.xp || 0));
 
@@ -1778,8 +1471,9 @@ export default function App() {
               {adminChildren.map((child) => {
                 const av = AVATARS.find((a) => a.id === child.avatarId) || AVATARS[0];
                 const isSel = selectedAdminChild?.id === child.id;
-                const done = Object.keys(child.missions || {}).filter((k) => child.missions[k]?.stars > 0).length;
-                const pct = Math.round((done / ALL_MISSIONS.length) * 100);
+                const childSummary = computeChildCurriculumStats(child, academicCalendar);
+                const done = childSummary.totalCompletedMissions;
+                const pct = childSummary.yearProgressPct;
                 const rank = getRankForXp(child.xp);
                 return (
                   <button
@@ -1809,6 +1503,7 @@ export default function App() {
 
                     <div className="flex items-center justify-between text-xs font-bold text-slate-300">
                       <span>⭐ {child.stars || 0}</span>
+                      <span>✅ {done} міс.</span>
                       <span>🔥 {child.streak || 0} дн.</span>
                       <span>⚡ {child.xp || 0} XP</span>
                     </div>
@@ -2020,7 +1715,7 @@ export default function App() {
                     if (acc < 75) {
                       return `Рекомендуємо додатково потренувати «${weakest.name}» (точність ${acc}%). Спробуйте разом пройти місії, де менше 3 зірок.`;
                     }
-                    return `Чудовий результат! Пройдено ${completedCount} з ${ALL_MISSIONS.length} місій (${progressPct}%). Підтримуйте щоденну серію по 15 хвилин!`;
+                    return `Чудовий результат! Пройдено ${completedCount} місій (повних днів 7/7: ${selectedSummary?.fullDaysCount || 0}, бонусних вихідних місій: ${selectedSummary?.weekendMissionsDone || 0}, річний прогрес ${progressPct}%). Підтримуйте щоденну серію!`;
                   })()}
                 </p>
               </div>
@@ -2032,7 +1727,8 @@ export default function App() {
                   <button
                     onClick={() => {
                       setAdminPreviewChildId(selectedAdminChild.id);
-                      setChildTab('home');
+                      setSelectedDateKey(academicCalendar.defaultDayKey);
+                      setChildTab('today');
                     }}
                     className="px-4 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold text-sm hover:bg-emerald-500/30 flex items-center gap-1.5"
                   >
@@ -2152,11 +1848,11 @@ export default function App() {
   const currentAvatar = AVATARS.find((a) => a.id === activeChild.avatarId) || AVATARS[0];
   const currentRank = getRankForXp(activeChild.xp);
   const nextRank = RANKS[RANKS.findIndex((r) => r.id === currentRank.id) + 1] || null;
-  const completedMissionsCount = Object.keys(activeChild.missions || {}).filter(
-    (k) => activeChild.missions[k]?.stars > 0
-  ).length;
-  const overallProgress = Math.round((completedMissionsCount / ALL_MISSIONS.length) * 100);
-  const todayDoneDaily = activeChild.dailyQuestCompletedDate === getTodayStr();
+  const childSummary = computeChildCurriculumStats(activeChild, academicCalendar);
+  const selectedDayProgress = getDayProgress(activeChild.missions || {}, selectedDayInfo.dateKey);
+  const isViewingToday = selectedDayInfo.dateKey === academicCalendar.defaultDayKey;
+  const calendarMonthObj = academicCalendar.months[calendarMonthIndex] || academicCalendar.months[0];
+  const calendarMonthStats = childSummary.monthStats[calendarMonthIndex] || childSummary.monthStats[0];
   const weekDays = getWeekDays(activeChild.activityDates || []);
 
   return (
@@ -2168,7 +1864,7 @@ export default function App() {
           <button
             onClick={() => {
               setAdminPreviewChildId(null);
-              setChildTab('home');
+              setChildTab('today');
             }}
             className="px-3 py-1 rounded-lg bg-white text-indigo-950 font-black hover:bg-indigo-100 transition shrink-0"
           >
@@ -2237,8 +1933,8 @@ export default function App() {
           <nav className="hidden sm:block bg-black/20 border-t border-white/5">
             <div className="max-w-5xl mx-auto px-4 flex gap-2 py-2">
               {[
-                { id: 'home', label: 'Мапа Світів', icon: Compass },
-                { id: 'daily', label: 'Місія дня', icon: Sun },
+                { id: 'today', label: 'Сьогодні', icon: Sun },
+                { id: 'calendar', label: 'Календар', icon: Calendar },
                 { id: 'progress', label: 'Мій Прогрес', icon: Trophy },
                 { id: 'achievements', label: 'Досягнення', icon: Award },
               ].map((item) => {
@@ -2247,7 +1943,10 @@ export default function App() {
                 return (
                   <button
                     key={item.id}
-                    onClick={() => setChildTab(item.id)}
+                    onClick={() => {
+                      if (activeChild.soundEnabled) soundFX.playClick();
+                      setChildTab(item.id);
+                    }}
                     className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-sm transition ${
                       active
                         ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow-lg'
@@ -2265,113 +1964,340 @@ export default function App() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-6">
-        {/* ==================== МАПА СВІТІВ ==================== */}
-        {childTab === 'home' && (
+        {/* ==================== ПОТОЧНИЙ / ОБРАНИЙ ДЕНЬ (7 МІСІЙ) ==================== */}
+        {childTab === 'today' && selectedDayInfo && (
           <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {MODULES.map((mod) => {
-                const isSel = selectedModuleId === mod.id;
-                const doneInMod = mod.missions.filter((m) => activeChild.missions?.[m.id]?.stars > 0).length;
+            {/* Шапка дня */}
+            <div
+              className={`rounded-3xl p-5 sm:p-6 shadow-2xl border-2 space-y-4 ${
+                selectedDayInfo.isWeekend
+                  ? 'bg-gradient-to-br from-amber-600/35 via-fuchsia-900/50 to-indigo-950 border-amber-400/60'
+                  : `bg-gradient-to-br ${selectedDayInfo.monthGradient} border-white/20`
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/25 text-white text-xs font-black uppercase">
+                      {selectedDayInfo.isWeekend ? (
+                        <>
+                          <Gift className="w-3.5 h-3.5 text-amber-300" />
+                          Бонусний вихідний • ×2 за старанність!
+                        </>
+                      ) : (
+                        <>
+                          {selectedDayInfo.monthEmoji} Навчальний день №{selectedDayInfo.studyDayNumber} • 2 клас НУШ
+                        </>
+                      )}
+                    </span>
+                    {isViewingToday && (
+                      <span className="px-2.5 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-black uppercase">
+                        Сьогодні
+                      </span>
+                    )}
+                  </div>
+
+                  <h2 className="text-2xl sm:text-3xl font-black text-white">
+                    {selectedDayInfo.label} • {selectedDayInfo.weekdayFull}
+                  </h2>
+
+                  <p className="text-sm text-white/90 font-medium">
+                    {selectedDayInfo.isWeekend
+                      ? 'Без нового навчального матеріалу — веселі ігрові місії на повторення та кмітливість із подвійними зірками за старанність!'
+                      : `${selectedDayInfo.monthName}: ${selectedDayInfo.monthTheme}`}
+                  </p>
+                </div>
+
+                {/* Навігація по днях + швидкий перехід до Календаря / Сьогодні */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => shiftSelectedDay(-1)}
+                    disabled={selectedDayInfo.globalIndex <= 0}
+                    title="Попередній день"
+                    className="p-2.5 rounded-xl bg-black/25 hover:bg-black/40 text-white disabled:opacity-35 transition"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  {!isViewingToday && (
+                    <button
+                      type="button"
+                      onClick={() => openCalendarDay(academicCalendar.defaultDayKey)}
+                      className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm transition"
+                    >
+                      Сьогодні
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCalendarMonthIndex(selectedDayInfo.monthIndex);
+                      setChildTab('calendar');
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 transition"
+                  >
+                    <Calendar className="w-4 h-4" />
+                    Календар
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shiftSelectedDay(1)}
+                    disabled={selectedDayInfo.globalIndex >= academicCalendar.allDays.length - 1}
+                    title="Наступний день"
+                    className="p-2.5 rounded-xl bg-black/25 hover:bg-black/40 text-white disabled:opacity-35 transition"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Прогрес-бар 7 місій дня */}
+              <div className="bg-black/25 rounded-2xl p-3.5 space-y-2 border border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-bold">
+                  <span className="text-white">
+                    {selectedDayProgress.isFull
+                      ? '🎉 Усі 7 місій цього дня виконано! Можеш перепройти будь-яку на 3 зірки!'
+                      : `Прогрес дня: виконано ${selectedDayProgress.completed} з ${MISSIONS_PER_DAY} місій`}
+                  </span>
+                  <span className="text-amber-300 font-black">
+                    ⭐ {selectedDayProgress.stars} / {selectedDayProgress.maxStars}
+                  </span>
+                </div>
+                <div className="h-3.5 bg-black/35 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-300 via-yellow-400 to-emerald-400 rounded-full transition-all duration-500"
+                    style={{ width: `${Math.round((selectedDayProgress.completed / MISSIONS_PER_DAY) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Сітка 7 місій на цей день */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {selectedDayMissions.map((mission) => {
+                const stars = activeChild.missions?.[mission.id]?.stars || 0;
+                const subjBadge = SUBJECT_BADGES[mission.subject] || SUBJECT_BADGES.logic;
+                return (
+                  <div
+                    key={mission.id}
+                    className={`backdrop-blur rounded-3xl p-5 border-2 transition flex flex-col justify-between gap-4 ${
+                      stars === 3
+                        ? 'bg-emerald-500/10 border-emerald-400/40'
+                        : mission.isWeekendBonus
+                        ? 'bg-amber-500/5 border-amber-400/25 hover:border-amber-400/60'
+                        : 'bg-white/5 border-white/10 hover:border-amber-400/50'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3.5">
+                      <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${mission.gradient} flex items-center justify-center text-3xl shrink-0 shadow-lg`}>
+                        {mission.emoji}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span className="text-xs font-extrabold text-amber-400 uppercase">
+                            {mission.isWeekendBonus ? `Бонус ${mission.missionNumber}` : `Місія ${mission.missionNumber}`}
+                          </span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            mission.isWeekendBonus
+                              ? 'bg-amber-400/20 text-amber-200 border-amber-400/40'
+                              : subjBadge.color
+                          }`}>
+                            {mission.isWeekendBonus ? '🎁 За старанність' : subjBadge.label}
+                          </span>
+                        </div>
+                        <h3 className="text-lg font-black text-white leading-snug">{mission.title}</h3>
+                        <p className="text-sm text-indigo-200 font-medium mt-0.5">{mission.desc}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-3 border-t border-white/10">
+                      <div className="flex items-center gap-1">
+                        {[1, 2, 3].map((s) => (
+                          <Star
+                            key={s}
+                            className={`w-6 h-6 ${s <= stars ? 'text-amber-400 fill-amber-400' : 'text-white/15 fill-white/15'}`}
+                          />
+                        ))}
+                      </div>
+                      <button
+                        onClick={() => startMission(mission, stars > 0 ? 1 : 0)}
+                        className={`px-5 py-2.5 rounded-xl font-black text-white bg-gradient-to-r ${mission.gradient} shadow-lg hover:opacity-95 active:scale-95 transition flex items-center gap-1.5`}
+                      >
+                        {stars === 0 ? 'Старт' : stars < 3 ? 'Покращити' : 'Повторити'}
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ==================== КАЛЕНДАР (9 МІСЯЦІВ: ВЕРЕСЕНЬ – ТРАВЕНЬ) ==================== */}
+        {childTab === 'calendar' && calendarMonthObj && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-2xl sm:text-3xl font-black text-white flex items-center gap-2">
+                  <Calendar className="w-7 h-7 text-amber-400" />
+                  Календар 2 класу ({academicCalendar.academicYearLabel})
+                </h2>
+                <p className="text-sm text-indigo-200 font-medium">
+                  Обери будь-який день, щоб пройти пропущені місії або перепройти їх на 3 зірки
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openCalendarDay(academicCalendar.defaultDayKey)}
+                className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg transition"
+              >
+                Перейти на сьогодні
+              </button>
+            </div>
+
+            {/* Перемикач 9 місяців */}
+            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2">
+              {academicCalendar.months.map((m) => {
+                const ms = childSummary.monthStats[m.index];
+                const isSel = m.index === calendarMonthIndex;
                 return (
                   <button
-                    key={mod.id}
+                    key={m.slug}
+                    type="button"
                     onClick={() => {
                       if (activeChild.soundEnabled) soundFX.playClick();
-                      setSelectedModuleId(mod.id);
+                      setCalendarMonthIndex(m.index);
                     }}
-                    className={`p-4 rounded-2xl border-2 text-left transition flex items-center gap-3.5 ${
+                    className={`p-2.5 rounded-2xl border-2 text-center transition flex flex-col items-center gap-0.5 ${
                       isSel
-                        ? `bg-gradient-to-br ${mod.gradient} text-white border-amber-300/60 shadow-xl scale-[1.01]`
+                        ? `bg-gradient-to-br ${m.gradient} text-white border-amber-300 shadow-lg scale-[1.02]`
                         : 'bg-white/5 border-white/10 hover:border-indigo-400/50 text-slate-200'
                     }`}
                   >
-                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0 ${isSel ? 'bg-white/20' : 'bg-white/10'}`}>
-                      {mod.emoji}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-xs font-bold uppercase ${isSel ? 'text-white/80' : 'text-indigo-300'}`}>{mod.subtitle}</p>
-                      <h3 className="text-lg font-black truncate">{mod.title}</h3>
-                      <p className={`text-xs font-semibold mt-0.5 ${isSel ? 'text-white/90' : 'text-slate-400'}`}>
-                        Пройдено: {doneInMod} з {mod.missions.length}
-                      </p>
-                    </div>
+                    <span className="text-xl">{m.emoji}</span>
+                    <span className="text-xs font-black truncate w-full">{m.name}</span>
+                    <span className={`text-[10px] font-bold ${isSel ? 'text-white/90' : 'text-amber-300'}`}>
+                      {ms?.pct || 0}%
+                    </span>
                   </button>
                 );
               })}
             </div>
 
-            {(() => {
-              const currentMod = MODULES.find((m) => m.id === selectedModuleId);
-              return (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {currentMod.missions.map((mission, idx) => {
-                    const stars = activeChild.missions?.[mission.id]?.stars || 0;
-                    return (
-                      <div
-                        key={mission.id}
-                        className="bg-white/5 backdrop-blur rounded-3xl p-5 border border-white/10 hover:border-amber-400/50 transition flex flex-col justify-between gap-4"
-                      >
-                        <div className="flex items-center gap-3.5">
-                          <div className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center text-3xl shrink-0">
-                            {mission.emoji}
-                          </div>
-                          <div>
-                            <span className="text-xs font-extrabold text-amber-400 uppercase">Місія {idx + 1}</span>
-                            <h4 className="text-lg font-black text-white">{mission.title}</h4>
-                            <p className="text-sm text-indigo-200 font-medium">{mission.desc}</p>
-                          </div>
-                        </div>
+            {/* Опис обраного місяця */}
+            <div className={`bg-gradient-to-r ${calendarMonthObj.gradient} rounded-3xl p-5 text-white shadow-xl space-y-3`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xl sm:text-2xl font-black">
+                    {calendarMonthObj.emoji} {calendarMonthObj.name} {calendarMonthObj.year}
+                  </h3>
+                  <p className="text-sm text-white/90 font-medium">{calendarMonthObj.theme}</p>
+                </div>
+                <div className="text-right text-xs sm:text-sm font-black bg-black/25 px-3.5 py-2 rounded-2xl">
+                  <p>Будніх місій: {calendarMonthStats.studyDone} / {calendarMonthStats.studyTotal}</p>
+                  <p className="text-amber-300">🎁 Вихідних місій: {calendarMonthStats.weekendDone}</p>
+                </div>
+              </div>
+              <div className="h-3 bg-black/30 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-white rounded-full transition-all duration-500"
+                  style={{ width: `${calendarMonthStats.pct}%` }}
+                />
+              </div>
+            </div>
 
-                        <div className="flex items-center justify-between pt-3 border-t border-white/10">
-                          <div className="flex items-center gap-1">
-                            {[1, 2, 3].map((s) => (
-                              <Star
-                                key={s}
-                                className={`w-6 h-6 ${s <= stars ? 'text-amber-400 fill-amber-400' : 'text-white/15 fill-white/15'}`}
-                              />
-                            ))}
-                          </div>
-                          <button
-                            onClick={() => startMission(mission)}
-                            className={`px-5 py-2.5 rounded-xl font-black text-white bg-gradient-to-r ${currentMod.gradient} shadow-lg hover:opacity-95 active:scale-95 transition flex items-center gap-1.5`}
-                          >
-                            {stars > 0 ? 'Повторити' : 'Старт'}
-                            <ChevronRight className="w-4 h-4" />
-                          </button>
+            {/* Легенда */}
+            <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-indigo-200">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-amber-400 inline-block" /> Сьогодні
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-emerald-400 inline-block" /> Повний день (7/7)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-sky-400 inline-block" /> У процесі (1–6/7)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-fuchsia-400 inline-block" /> 🎁 Вихідний (бонус за старанність)
+              </span>
+            </div>
+
+            {/* Сітка календаря Пн–Нд */}
+            <div className="bg-white/5 border border-white/10 rounded-3xl p-3 sm:p-5 space-y-3">
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2 text-center">
+                {WEEKDAY_SHORT.map((wd, i) => (
+                  <div
+                    key={wd}
+                    className={`text-xs font-black uppercase py-1 ${
+                      i >= 5 ? 'text-amber-300' : 'text-indigo-300'
+                    }`}
+                  >
+                    {wd}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+                {Array.from({ length: calendarMonthObj.firstWeekday }).map((_, idx) => (
+                  <div key={`empty-${idx}`} className="h-16 sm:h-20 rounded-2xl bg-white/[0.02]" />
+                ))}
+
+                {calendarMonthObj.days.map((d) => {
+                  const dp = getDayProgress(activeChild.missions || {}, d.dateKey);
+                  const isTodayCell = d.dateKey === academicCalendar.todayKey;
+                  const isSelectedCell = d.dateKey === selectedDateKey;
+
+                  let cellClass = 'bg-slate-900/70 border-white/10 hover:border-indigo-400 text-slate-200';
+                  if (dp.isFull) {
+                    cellClass = 'bg-emerald-500/20 border-emerald-400/70 hover:border-emerald-300 text-emerald-100';
+                  } else if (dp.completed > 0) {
+                    cellClass = 'bg-sky-500/20 border-sky-400/60 hover:border-sky-300 text-sky-100';
+                  } else if (d.isWeekend) {
+                    cellClass = 'bg-fuchsia-500/10 border-fuchsia-400/30 hover:border-amber-400 text-amber-100';
+                  }
+
+                  return (
+                    <button
+                      key={d.dateKey}
+                      type="button"
+                      onClick={() => openCalendarDay(d.dateKey)}
+                      className={`h-16 sm:h-20 rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col justify-between text-left transition active:scale-95 relative ${cellClass} ${
+                        isTodayCell ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-slate-950' : ''
+                      } ${isSelectedCell && !isTodayCell ? 'border-amber-300' : ''}`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span className="text-sm sm:text-base font-black leading-none">{d.day}</span>
+                        {d.isWeekend ? (
+                          <span className="text-[11px] leading-none" title="Бонусний вихідний">🎁</span>
+                        ) : dp.isFull ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-1 w-full">
+                        <div className="flex items-center justify-between text-[10px] font-bold">
+                          <span className={dp.completed > 0 ? 'text-white' : 'text-slate-400'}>
+                            {dp.completed}/{MISSIONS_PER_DAY}
+                          </span>
+                          {dp.stars > 0 && (
+                            <span className="hidden sm:inline text-amber-300">⭐{dp.stars}</span>
+                          )}
+                        </div>
+                        <div className="h-1.5 bg-black/30 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              dp.isFull ? 'bg-emerald-400' : d.isWeekend ? 'bg-amber-400' : 'bg-sky-400'
+                            }`}
+                            style={{ width: `${Math.round((dp.completed / MISSIONS_PER_DAY) * 100)}%` }}
+                          />
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-          </div>
-        )}
-
-        {/* ==================== МІСІЯ ДНЯ ==================== */}
-        {childTab === 'daily' && (
-          <div className="max-w-2xl mx-auto bg-gradient-to-br from-amber-500 via-orange-500 to-rose-600 rounded-3xl p-6 sm:p-10 text-white shadow-2xl text-center space-y-6">
-            <div className="w-24 h-24 rounded-3xl bg-white/25 backdrop-blur flex items-center justify-center text-6xl mx-auto">
-              ☀️
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div>
-              <span className="inline-flex items-center gap-1.5 bg-white/25 px-3 py-1 rounded-full text-xs font-black uppercase mb-2">
-                <Sparkles className="w-4 h-4" /> Подвійні зірки (+6 ⭐) + день у серію!
-              </span>
-              <h2 className="text-3xl sm:text-4xl font-black">Космічна Місія дня</h2>
-              <p className="text-white/95 font-medium mt-2">
-                {todayDoneDaily
-                  ? 'Ти вже виконав сьогоднішню Місію дня! Можеш зіграти ще раз для додаткового тренування.'
-                  : '5 випадкових завдань із Математики, Української мови та Логіки. Готовий до зльоту?'}
-              </p>
-            </div>
-            <button
-              onClick={() => startMission({ id: 'daily-quest', title: 'Місія дня', emoji: '☀️' })}
-              className="px-8 py-4 bg-white text-orange-600 font-black rounded-2xl shadow-xl hover:scale-105 active:scale-95 transition inline-flex items-center gap-2 text-xl"
-            >
-              <Play className="w-6 h-6 fill-current" />
-              {todayDoneDaily ? 'Зіграти ще раз' : 'Почати Місію дня!'}
-            </button>
           </div>
         )}
 
@@ -2385,6 +2311,16 @@ export default function App() {
                 <div>
                   <h2 className="text-3xl font-black text-indigo-900">Місію виконано!</h2>
                   <p className="text-slate-600 font-medium mt-1">Неймовірна робота, {activeChild.childName}!</p>
+                  {missionComplete.isWeekendBonus && (
+                    <div className="inline-flex items-center gap-1.5 mt-3 px-3.5 py-1.5 rounded-full bg-amber-100 border border-amber-300 text-amber-800 text-xs font-black">
+                      🎁 Бонус вихідного дня за старанність: +{missionComplete.diligenceBonus} ⭐!
+                    </div>
+                  )}
+                  {missionComplete.dayNowFull && (
+                    <div className="inline-flex items-center gap-1.5 mt-2 px-3.5 py-1.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-black">
+                      🌟 Усі 7 місій цього дня виконано!
+                    </div>
+                  )}
                 </div>
                 <div className="flex justify-center gap-3 py-2">
                   {[1, 2, 3].map((s) => (
@@ -2406,17 +2342,17 @@ export default function App() {
                 </div>
                 <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
                   <button
-                    onClick={() => startMission(activeMission)}
+                    onClick={() => startMission(activeMission, missionAttempt + 1)}
                     className="px-6 py-3.5 rounded-2xl border-2 border-indigo-200 text-indigo-700 font-bold hover:bg-indigo-50 flex items-center justify-center gap-2"
                   >
                     <RotateCcw className="w-5 h-5" />
-                    Ще раз
+                    Ще раз (нові завдання)
                   </button>
                   <button
-                    onClick={() => setChildTab('home')}
+                    onClick={() => setChildTab('today')}
                     className="px-8 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-600 text-white font-black shadow-lg"
                   >
-                    До Мапи Світів 🚀
+                    До місій дня 🚀
                   </button>
                 </div>
               </div>
@@ -2424,7 +2360,7 @@ export default function App() {
               <div className="space-y-5">
                 <div className="flex items-center justify-between gap-4">
                   <button
-                    onClick={() => setChildTab('home')}
+                    onClick={() => setChildTab('today')}
                     className="flex items-center gap-1.5 text-white hover:text-amber-300 font-bold bg-white/10 px-4 py-2 rounded-xl border border-white/15"
                   >
                     <ArrowLeft className="w-4 h-4" />
@@ -2606,18 +2542,63 @@ export default function App() {
               )}
             </div>
 
-            <div className="bg-white/5 rounded-3xl p-6 border border-white/10 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-black text-white">🚀 Шлях 2 класу</h3>
-                <span className="text-2xl font-black text-amber-400">{overallProgress}%</span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-4 text-center">
+                <p className="text-xs font-bold text-indigo-300 uppercase">Місій пройдено</p>
+                <p className="text-2xl font-black text-white mt-1">{childSummary.totalCompletedMissions}</p>
               </div>
-              <div className="h-5 bg-white/10 rounded-full overflow-hidden">
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-4 text-center">
+                <p className="text-xs font-bold text-emerald-300 uppercase">Повних днів 7/7</p>
+                <p className="text-2xl font-black text-emerald-400 mt-1">{childSummary.fullDaysCount}</p>
+              </div>
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-4 text-center">
+                <p className="text-xs font-bold text-amber-300 uppercase">🎁 За старанність</p>
+                <p className="text-2xl font-black text-amber-400 mt-1">+{activeChild.diligenceStars || 0} ⭐</p>
+              </div>
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-4 text-center">
+                <p className="text-xs font-bold text-orange-300 uppercase">Серія днів</p>
+                <p className="text-2xl font-black text-orange-400 mt-1">🔥 {activeChild.streak || 0}</p>
+              </div>
+            </div>
+
+            <div className="bg-white/5 rounded-3xl p-6 border border-white/10 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-black text-white">🚀 Прогрес за 9 місяців 2 класу</h3>
+                <span className="text-2xl font-black text-amber-400">{childSummary.yearProgressPct}%</span>
+              </div>
+              <div className="h-4 bg-white/10 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-amber-400 via-orange-500 to-emerald-400 rounded-full transition-all duration-700"
-                  style={{ width: `${overallProgress}%` }}
+                  style={{ width: `${childSummary.yearProgressPct}%` }}
                 />
               </div>
-              <p className="text-sm text-indigo-200 font-medium">Пройдено {completedMissionsCount} з {ALL_MISSIONS.length} місій.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2">
+                {childSummary.monthStats.map((ms) => (
+                  <button
+                    key={ms.index}
+                    type="button"
+                    onClick={() => {
+                      setCalendarMonthIndex(ms.index);
+                      setChildTab('calendar');
+                    }}
+                    className="bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl p-3 text-left transition space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between text-sm font-black">
+                      <span>{ms.emoji} {ms.name}</span>
+                      <span className="text-amber-300">{ms.pct}%</span>
+                    </div>
+                    <div className="h-2 bg-black/30 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 rounded-full"
+                        style={{ width: `${ms.pct}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-indigo-300 font-semibold">
+                      Будні: {ms.studyDone}/{ms.studyTotal} • 🎁 Вихідні: {ms.weekendDone}
+                    </p>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="bg-white/5 rounded-3xl p-6 border border-white/10 space-y-4">
@@ -2734,8 +2715,8 @@ export default function App() {
       {childTab !== 'play' && (
         <nav className="sm:hidden fixed bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur border-t border-white/10 px-2 py-2 flex justify-around z-30">
           {[
-            { id: 'home', label: 'Світи', icon: Compass },
-            { id: 'daily', label: 'Місія дня', icon: Sun },
+            { id: 'today', label: 'Сьогодні', icon: Sun },
+            { id: 'calendar', label: 'Календар', icon: Calendar },
             { id: 'progress', label: 'Прогрес', icon: Trophy },
             { id: 'achievements', label: 'Нагороди', icon: Award },
           ].map((item) => {
@@ -2744,7 +2725,10 @@ export default function App() {
             return (
               <button
                 key={item.id}
-                onClick={() => setChildTab(item.id)}
+                onClick={() => {
+                  if (activeChild.soundEnabled) soundFX.playClick();
+                  setChildTab(item.id);
+                }}
                 className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-xs font-bold ${
                   active ? 'text-amber-400 bg-white/10' : 'text-slate-400'
                 }`}
