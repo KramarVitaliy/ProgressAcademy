@@ -1,0 +1,94 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+
+    // Єдиний адміністратор (Батько) — повний доступ до всіх профілів і кодів
+    function isAdmin() {
+      return hasVerifiedEmail()
+        && request.auth.token.email.lower() == 'kramarenko.199@gmail.com';
+    }
+
+    // Перевірка, чи профіль належить поточній дитині (за UID або заздалегідь вказаним Email)
+    // Примітка: порівняння без .lower() на полі документа потрібне для коректної роботи Firestore query rules
+    function isOwnChildProfile(data) {
+      return isSignedIn() && (
+        data.childUid == request.auth.uid
+        || (
+          hasVerifiedEmail()
+          && data.childEmail == request.auth.token.email.lower()
+        )
+      );
+    }
+
+    // Службові поля профілю, які дитина не може змінювати
+    function immutableAdminFieldsUnchanged() {
+      return request.resource.data.id == resource.data.id
+        && request.resource.data.adminUid == resource.data.adminUid
+        && request.resource.data.adminEmail == resource.data.adminEmail
+        && request.resource.data.inviteCode == resource.data.inviteCode
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // Одноразова прив'язка Google-акаунта дитини до вільного профілю за 6-значним кодом запрошення
+    function isValidInviteClaim() {
+      return hasVerifiedEmail()
+        && resource.data.childUid == null
+        && (
+          resource.data.childEmail == null
+          || resource.data.childEmail == ''
+          || resource.data.childEmail == request.auth.token.email.lower()
+        )
+        && request.resource.data.childUid == request.auth.uid
+        && request.resource.data.childEmail == request.auth.token.email.lower()
+        && request.resource.data.claimedInviteCode == resource.data.inviteCode
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'childUid',
+          'childEmail',
+          'childPhotoURL',
+          'claimedInviteCode'
+        ]);
+    }
+
+    // Колекція профілів дітей
+    match /children_profiles/{profileId} {
+      // Повний доступ (читання, створення, редагування, видалення, скидання прогресу) — лише для адміна
+      allow read, write: if isAdmin();
+
+      // Дитина може читати лише свій профіль
+      allow read: if isOwnChildProfile(resource.data);
+
+      // Дитина може оновлювати прогрес/налаштування свого профілю або прив'язатися за кодом запрошення
+      allow update: if (
+        isOwnChildProfile(resource.data)
+        && immutableAdminFieldsUnchanged()
+        && request.resource.data.childUid == request.auth.uid
+        && (
+          request.resource.data.childEmail == resource.data.childEmail
+          || (hasVerifiedEmail() && request.resource.data.childEmail == request.auth.token.email.lower())
+        )
+      ) || isValidInviteClaim();
+    }
+
+    // Коди запрошення: дозволено лише точкове читання (get) за точним кодом, без перегляду списку (list)
+    match /invite_codes/{code} {
+      allow read, write: if isAdmin();
+      allow get: if isSignedIn();
+    }
+
+    // Усі інші документи закриті за замовчуванням
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
