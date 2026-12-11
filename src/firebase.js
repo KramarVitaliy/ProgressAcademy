@@ -12,19 +12,18 @@ export const firebaseConfig = {
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || undefined,
 };
 
-const REQUIRED_ENV_KEYS = [
-  'VITE_FIREBASE_API_KEY',
-  'VITE_FIREBASE_AUTH_DOMAIN',
-  'VITE_FIREBASE_PROJECT_ID',
-  'VITE_FIREBASE_STORAGE_BUCKET',
-  'VITE_FIREBASE_MESSAGING_SENDER_ID',
-  'VITE_FIREBASE_APP_ID',
+const REQUIRED_CONFIG_ENTRIES = [
+  ['VITE_FIREBASE_API_KEY', firebaseConfig.apiKey],
+  ['VITE_FIREBASE_AUTH_DOMAIN', firebaseConfig.authDomain],
+  ['VITE_FIREBASE_PROJECT_ID', firebaseConfig.projectId],
+  ['VITE_FIREBASE_STORAGE_BUCKET', firebaseConfig.storageBucket],
+  ['VITE_FIREBASE_MESSAGING_SENDER_ID', firebaseConfig.messagingSenderId],
+  ['VITE_FIREBASE_APP_ID', firebaseConfig.appId],
 ];
 
-export const missingFirebaseEnvKeys = REQUIRED_ENV_KEYS.filter((key) => {
-  const value = import.meta.env[key];
-  return !value || String(value).trim() === '' || String(value).startsWith('your_');
-});
+export const missingFirebaseEnvKeys = REQUIRED_CONFIG_ENTRIES
+  .filter(([, value]) => !value || String(value).trim() === '' || String(value).startsWith('your_'))
+  .map(([key]) => key);
 
 export const isFirebaseConfigured = missingFirebaseEnvKeys.length === 0;
 
