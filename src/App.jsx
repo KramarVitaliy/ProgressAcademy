@@ -43,6 +43,7 @@ import {
 } from './curriculum/calendar';
 import { getMissionsForDay } from './curriculum/syllabus';
 import { generateTasksForDayMission } from './curriculum/taskGenerator';
+import { getLessonForMission } from './curriculum/lessons';
 
 // ============================================================================
 // 1. КОНСТАНТИ АДМІНІСТРАТОРА (FIREBASE ПІДКЛЮЧЕНО В ./firebase.js ЧЕРЕЗ .env)
@@ -402,6 +403,8 @@ export default function App() {
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [activeMission, setActiveMission] = useState(null);
   const [missionAttempt, setMissionAttempt] = useState(0);
+  const [showLessonStep, setShowLessonStep] = useState(false);
+  const [showRuleModal, setShowRuleModal] = useState(false);
   const [tasks, setTasks] = useState([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [mistakes, setMistakes] = useState(0);
@@ -421,6 +424,11 @@ export default function App() {
   const selectedDayMissions = useMemo(
     () => getMissionsForDay(selectedDayInfo),
     [selectedDayInfo]
+  );
+
+  const activeLesson = useMemo(
+    () => getLessonForMission(activeMission),
+    [activeMission]
   );
 
   // Стан адмін-панелі
@@ -885,12 +893,20 @@ export default function App() {
     if (next) openCalendarDay(next.dateKey);
   };
 
-  const startMission = (mission, attempt = 0) => {
+  const startMission = (mission, attempt = 0, forceLesson = null) => {
     if (!activeChild) return;
     if (activeChild.soundEnabled) soundFX.playClick();
     const generated = generateTasksForDayMission(mission, attempt);
+    const lesson = getLessonForMission(mission);
+    const prevStars = activeChild.missions?.[mission.id]?.stars || 0;
+    const shouldShowLesson =
+      Boolean(lesson) &&
+      (forceLesson === true || (forceLesson === null && attempt === 0 && prevStars === 0));
+
     setActiveMission(mission);
     setMissionAttempt(attempt);
+    setShowLessonStep(shouldShowLesson);
+    setShowRuleModal(false);
     setTasks(generated);
     setCurrentIdx(0);
     setMistakes(0);
@@ -2110,7 +2126,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-3 border-t border-white/10">
+                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/10">
                       <div className="flex items-center gap-1">
                         {[1, 2, 3].map((s) => (
                           <Star
@@ -2119,13 +2135,26 @@ export default function App() {
                           />
                         ))}
                       </div>
-                      <button
-                        onClick={() => startMission(mission, stars > 0 ? 1 : 0)}
-                        className={`px-5 py-2.5 rounded-xl font-black text-white bg-gradient-to-r ${mission.gradient} shadow-lg hover:opacity-95 active:scale-95 transition flex items-center gap-1.5`}
-                      >
-                        {stars === 0 ? 'Старт' : stars < 3 ? 'Покращити' : 'Повторити'}
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {!mission.isWeekendBonus && (
+                          <button
+                            type="button"
+                            onClick={() => startMission(mission, stars > 0 ? 1 : 0, true)}
+                            title="Спочатку переглянути міні-урок"
+                            className="px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-indigo-100 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition"
+                          >
+                            <BookOpen className="w-4 h-4 text-amber-300" />
+                            Урок
+                          </button>
+                        )}
+                        <button
+                          onClick={() => startMission(mission, stars > 0 ? 1 : 0)}
+                          className={`px-5 py-2.5 rounded-xl font-black text-white bg-gradient-to-r ${mission.gradient} shadow-lg hover:opacity-95 active:scale-95 transition flex items-center gap-1.5`}
+                        >
+                          {stars === 0 ? 'Старт' : stars < 3 ? 'Покращити' : 'Повторити'}
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -2301,10 +2330,105 @@ export default function App() {
           </div>
         )}
 
-        {/* ==================== ПРОХОДЖЕННЯ МІСІЇ ==================== */}
+        {/* ==================== ПРОХОДЖЕННЯ МІСІЇ (+ МІНІ-УРОК У БУДНІ) ==================== */}
         {childTab === 'play' && activeMission && (
           <div className="max-w-2xl mx-auto">
-            {missionComplete ? (
+            {showLessonStep && activeLesson ? (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between">
+                  <button
+                    onClick={() => {
+                      setShowLessonStep(false);
+                      setChildTab('today');
+                    }}
+                    className="flex items-center gap-1.5 text-white hover:text-amber-300 font-bold bg-white/10 px-4 py-2 rounded-xl border border-white/15"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    До місій дня
+                  </button>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200 text-xs font-black uppercase">
+                    <BookOpen className="w-4 h-4" />
+                    Крок 1: Вивчаємо тему
+                  </span>
+                </div>
+
+                <div className="bg-white text-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl border-4 border-amber-400/70 space-y-6">
+                  <div className="flex items-start gap-4">
+                    <div className={`w-16 h-16 rounded-2xl bg-gradient-to-br ${activeMission.gradient} flex items-center justify-center text-4xl shrink-0 shadow-lg`}>
+                      {activeMission.emoji}
+                    </div>
+                    <div>
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-extrabold uppercase mb-1">
+                        📖 Міні-урок • {selectedDayInfo?.monthName}
+                      </span>
+                      <h2 className="text-2xl sm:text-3xl font-black text-indigo-950 leading-tight">
+                        {activeLesson.title}
+                      </h2>
+                      <p className="text-sm sm:text-base text-slate-600 font-medium mt-1">
+                        {activeLesson.intro}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Правила */}
+                  <div className="bg-indigo-50/80 border-2 border-indigo-200 rounded-2xl p-4 sm:p-5 space-y-2.5">
+                    <p className="text-xs font-black uppercase text-indigo-700 tracking-wide">
+                      Запам’ятай головне:
+                    </p>
+                    <ul className="space-y-2">
+                      {activeLesson.rules.map((rule, idx) => (
+                        <li key={idx} className="flex items-start gap-2.5 text-sm sm:text-base font-bold text-slate-800">
+                          <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
+                            {idx + 1}
+                          </span>
+                          <span>{rule}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* Наочні приклади / словничок */}
+                  {activeLesson.examples?.length > 0 && (
+                    <div className="space-y-2.5">
+                      <p className="text-xs font-black uppercase text-slate-500 tracking-wide">
+                        ✨ Приклади:
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {activeLesson.examples.map((ex, idx) => (
+                          <div
+                            key={idx}
+                            className="bg-slate-50 border-2 border-slate-200 rounded-2xl p-3.5 space-y-1"
+                          >
+                            <p className="text-lg font-black text-indigo-800">{ex.expr}</p>
+                            <p className="text-xs sm:text-sm font-semibold text-slate-600">{ex.explain}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Секрет космонавта */}
+                  {activeLesson.tip && (
+                    <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex items-start gap-3">
+                      <span className="text-2xl leading-none">💡</span>
+                      <p className="text-sm font-bold text-amber-950">{activeLesson.tip}</p>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeChild.soundEnabled) soundFX.playCorrect();
+                      setShowLessonStep(false);
+                    }}
+                    className={`w-full py-4 px-6 rounded-2xl bg-gradient-to-r ${activeMission.gradient} text-white font-black text-lg sm:text-xl shadow-xl hover:opacity-95 active:scale-95 transition flex items-center justify-center gap-2.5`}
+                  >
+                    <Play className="w-6 h-6 fill-current" />
+                    Усе зрозуміло — Почати місію! 🚀
+                  </button>
+                </div>
+              </div>
+            ) : missionComplete ? (
               <div className="bg-white text-slate-800 rounded-3xl p-6 sm:p-10 shadow-2xl border-4 border-amber-400 text-center space-y-6">
                 <ConfettiBurst />
                 <div className="text-6xl animate-bounce">🏆</div>
@@ -2342,7 +2466,7 @@ export default function App() {
                 </div>
                 <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
                   <button
-                    onClick={() => startMission(activeMission, missionAttempt + 1)}
+                    onClick={() => startMission(activeMission, missionAttempt + 1, false)}
                     className="px-6 py-3.5 rounded-2xl border-2 border-indigo-200 text-indigo-700 font-bold hover:bg-indigo-50 flex items-center justify-center gap-2"
                   >
                     <RotateCcw className="w-5 h-5" />
@@ -2358,10 +2482,10 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-5">
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center justify-between gap-3">
                   <button
                     onClick={() => setChildTab('today')}
-                    className="flex items-center gap-1.5 text-white hover:text-amber-300 font-bold bg-white/10 px-4 py-2 rounded-xl border border-white/15"
+                    className="flex items-center gap-1.5 text-white hover:text-amber-300 font-bold bg-white/10 px-3.5 py-2 rounded-xl border border-white/15 shrink-0"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     Вийти
@@ -2372,8 +2496,76 @@ export default function App() {
                       style={{ width: `${((currentIdx + 1) / tasks.length) * 100}%` }}
                     />
                   </div>
-                  <span className="font-black text-amber-300 text-sm">{currentIdx + 1} / {tasks.length}</span>
+                  <span className="font-black text-amber-300 text-sm shrink-0">{currentIdx + 1} / {tasks.length}</span>
+                  {activeLesson && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeChild.soundEnabled) soundFX.playClick();
+                        setShowRuleModal(true);
+                      }}
+                      className="flex items-center gap-1.5 text-amber-200 hover:text-white font-bold bg-amber-400/20 hover:bg-amber-400/30 px-3 py-2 rounded-xl border border-amber-400/40 text-xs sm:text-sm shrink-0 transition"
+                    >
+                      <BookOpen className="w-4 h-4" />
+                      Правило
+                    </button>
+                  )}
                 </div>
+
+                {/* Модальне вікно «Підглянути правило» під час місії */}
+                {showRuleModal && activeLesson && (
+                  <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white text-slate-800 rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[85vh] overflow-y-auto shadow-2xl border-4 border-amber-400 space-y-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <span className="text-xs font-extrabold uppercase text-indigo-600">📖 Правило-підказка</span>
+                          <h3 className="text-xl font-black text-indigo-950">{activeLesson.title}</h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowRuleModal(false)}
+                          className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600"
+                        >
+                          <X className="w-5 h-5" />
+                        </button>
+                      </div>
+
+                      <ul className="space-y-2 bg-indigo-50 rounded-2xl p-4 border border-indigo-200">
+                        {activeLesson.rules.map((r, i) => (
+                          <li key={i} className="text-sm font-bold text-slate-800 flex items-start gap-2">
+                            <span className="text-indigo-600 font-black">•</span>
+                            <span>{r}</span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {activeLesson.examples?.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {activeLesson.examples.map((ex, i) => (
+                            <div key={i} className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                              <p className="font-black text-indigo-800 text-sm">{ex.expr}</p>
+                              <p className="text-xs font-semibold text-slate-600 mt-0.5">{ex.explain}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {activeLesson.tip && (
+                        <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs sm:text-sm font-bold text-amber-950">
+                          💡 {activeLesson.tip}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setShowRuleModal(false)}
+                        className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black transition"
+                      >
+                        Зрозуміло, повернутися до завдання!
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {tasks[currentIdx] && (
                   <div className="bg-white text-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl border-4 border-indigo-400/40 space-y-6">
