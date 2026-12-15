@@ -2665,17 +2665,29 @@ export default function App() {
                       </div>
                     )}
 
-                    {tasks[currentIdx].type === 'choice' && (
+                    {(tasks[currentIdx].type === 'choice' ||
+                      (!tasks[currentIdx].type && tasks[currentIdx].options?.length > 0)) && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {tasks[currentIdx].options.map((opt, idx) => (
-                          <button
-                            key={`${opt}-${idx}`}
-                            onClick={() => handleChoiceAnswer(opt)}
-                            className="py-4 px-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 border-2 border-slate-200 hover:border-indigo-400 text-slate-800 text-xl font-black shadow-sm active:scale-95 transition"
-                          >
-                            {opt}
-                          </button>
-                        ))}
+                        {tasks[currentIdx].options.map((opt, idx) => {
+                          const isLong = String(opt).length > 18;
+                          const letter = ['А', 'Б', 'В', 'Г'][idx] || `${idx + 1}`;
+                          return (
+                            <button
+                              key={`${opt}-${idx}`}
+                              onClick={() => handleChoiceAnswer(opt)}
+                              className={`py-4 px-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 border-2 border-slate-200 hover:border-indigo-400 text-slate-800 font-black shadow-sm active:scale-95 transition flex items-center gap-3 ${
+                                isLong ? 'text-left text-base sm:text-lg' : 'justify-center text-xl'
+                              }`}
+                            >
+                              {isLong && (
+                                <span className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 text-xs font-black flex items-center justify-center shrink-0">
+                                  {letter}
+                                </span>
+                              )}
+                              <span>{opt}</span>
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
 
