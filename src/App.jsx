@@ -31,7 +31,7 @@ import {
   ArrowLeft, RotateCcw, Play, HelpCircle, ChevronRight, ChevronLeft, Shield,
   Compass, Calendar, AlertCircle, Trash2, Edit3, Check, X,
   Copy, Link2, UserPlus, LogOut, RefreshCw, Delete, Users,
-  Mail, Unlink, Crown, Sun, Gift
+  Mail, Unlink, Crown, Sun, Gift, Car
 } from 'lucide-react';
 import {
   buildAcademicCalendar,
@@ -47,6 +47,9 @@ import {
   validateExpressionTask,
 } from './curriculum/taskGenerator';
 import { getLessonForMission } from './curriculum/lessons';
+import GarageView from './garage/GarageView';
+import CarIllustration from './garage/CarIllustration';
+import { getCarById, normalizeGarage } from './garage/carsData';
 
 // ============================================================================
 // 1. КОНСТАНТИ АДМІНІСТРАТОРА (FIREBASE ПІДКЛЮЧЕНО В ./firebase.js ЧЕРЕЗ .env)
@@ -161,8 +164,10 @@ const ACHIEVEMENTS_LIST = [
   { id: 'streak-14', title: 'Двотижневий марафон', desc: 'Займайся 14 днів поспіль!', emoji: '🌠' },
   { id: 'missions-35', title: 'Тижнева орбіта', desc: 'Виконай 35 місій у програмі', emoji: '🪐' },
   { id: 'missions-100', title: 'Сотня перемог', desc: 'Виконай 100 місій 2 класу', emoji: '💯' },
-  { id: 'stars-100', title: 'Зоряний колекціонер', desc: 'Збери 100 зірок', emoji: '⭐' },
+  { id: 'stars-100', title: 'Зоряний колекціонер', desc: 'Збери 100 зірок за весь час', emoji: '⭐' },
   { id: 'year-master', title: 'Майстер 2 класу', desc: 'Виконай 300+ місій за навчальний рік!', emoji: '🏆' },
+  { id: 'first-car', title: 'Перше авто', desc: 'Купи свою першу машину в Автомагазині!', emoji: '🏎️' },
+  { id: 'tuning-master', title: 'Майстер тюнінгу', desc: 'Зміни зовнішній вигляд свого авто в Гаражі!', emoji: '🔧' },
 ];
 
 // ============================================================================
@@ -202,6 +207,7 @@ const createEmptyChildProfile = (name, avatarId, adminUid, inviteCode, preAssign
   childEmail: preAssignedEmail ? preAssignedEmail.trim().toLowerCase() : '',
   childPhotoURL: null,
   stars: 0,
+  totalStarsEarned: 0,
   diligenceStars: 0,
   xp: 0,
   streak: 0,
@@ -210,6 +216,11 @@ const createEmptyChildProfile = (name, avatarId, adminUid, inviteCode, preAssign
   dailyQuestCompletedDate: null,
   missions: {},
   achievements: {},
+  garage: {
+    ownedCars: [],
+    activeInstanceId: null,
+    tunedOnce: false,
+  },
   stats: {
     math: { correct: 0, total: 0 },
     lang: { correct: 0, total: 0 },
@@ -997,12 +1008,15 @@ export default function App() {
     };
 
     const newStarsTotal = (activeChild.stars || 0) + bonusStars;
+    const newTotalStarsEarned =
+      Math.max(activeChild.totalStarsEarned || 0, activeChild.stars || 0) + bonusStars;
     const newDiligenceStars = (activeChild.diligenceStars || 0) + diligenceBonus;
     const newXpTotal = (activeChild.xp || 0) + xpEarned;
 
     const updatedChildDraft = {
       ...activeChild,
       stars: newStarsTotal,
+      totalStarsEarned: newTotalStarsEarned,
       diligenceStars: newDiligenceStars,
       xp: newXpTotal,
       streak: newStreak,
@@ -1037,7 +1051,7 @@ export default function App() {
     checkAch('streak-14', newStreak >= 14);
     checkAch('missions-35', summary.totalCompletedMissions >= 35);
     checkAch('missions-100', summary.totalCompletedMissions >= 100);
-    checkAch('stars-100', newStarsTotal >= 100);
+    checkAch('stars-100', newTotalStarsEarned >= 100);
     checkAch('year-master', summary.totalCompletedMissions >= 300);
 
     const updatedChild = {
@@ -1065,6 +1079,33 @@ export default function App() {
       isWeekendBonus,
       dayNowFull: currentDayProg.isFull,
     });
+  };
+
+  // Оновлення гаража, купівля/продаж авто та тюнінгу із синхронізацією у Firestore
+  const handleGarageUpdate = async ({ stars: nextStars, garage: nextGarage, triggerAchievement }) => {
+    if (!activeChild) return false;
+    const todayStr = getTodayStr();
+    const updatedAchievements = { ...(activeChild.achievements || {}) };
+    let unlockedBadge = null;
+
+    if (triggerAchievement && !updatedAchievements[triggerAchievement]) {
+      updatedAchievements[triggerAchievement] = todayStr;
+      unlockedBadge = ACHIEVEMENTS_LIST.find((a) => a.id === triggerAchievement) || null;
+    }
+
+    const saved = await saveChildProfile({
+      ...activeChild,
+      stars: typeof nextStars === 'number' ? nextStars : activeChild.stars || 0,
+      totalStarsEarned: Math.max(activeChild.totalStarsEarned || 0, activeChild.stars || 0),
+      garage: nextGarage || activeChild.garage,
+      achievements: updatedAchievements,
+    });
+
+    if (saved && unlockedBadge) {
+      setAchievementToast(unlockedBadge);
+      setTimeout(() => setAchievementToast(null), 4000);
+    }
+    return saved;
   };
 
   const handleCorrectTask = () => {
@@ -1612,8 +1653,8 @@ export default function App() {
                     <div className="flex items-center justify-between text-xs font-bold text-slate-300">
                       <span>⭐ {child.stars || 0}</span>
                       <span>✅ {done} міс.</span>
+                      <span>🏎️ {normalizeGarage(child.garage).ownedCars.length}</span>
                       <span>🔥 {child.streak || 0} дн.</span>
-                      <span>⚡ {child.xp || 0} XP</span>
                     </div>
 
                     <div className={`text-xs font-bold px-3 py-1.5 rounded-xl truncate ${
@@ -2036,13 +2077,14 @@ export default function App() {
           </div>
         </div>
 
-        {/* 4 вкладки (Десктоп) */}
+        {/* 5 вкладок (Десктоп) */}
         {childTab !== 'play' && (
           <nav className="hidden sm:block bg-black/20 border-t border-white/5">
             <div className="max-w-5xl mx-auto px-4 flex gap-2 py-2">
               {[
                 { id: 'today', label: 'Сьогодні', icon: Sun },
                 { id: 'calendar', label: 'Календар', icon: Calendar },
+                { id: 'garage', label: 'Гараж', icon: Car },
                 { id: 'progress', label: 'Мій Прогрес', icon: Trophy },
                 { id: 'achievements', label: 'Досягнення', icon: Award },
               ].map((item) => {
@@ -2420,6 +2462,15 @@ export default function App() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* ==================== ГАРАЖ, АВТОМАГАЗИН І ТЮНІНГ ==================== */}
+        {childTab === 'garage' && (
+          <GarageView
+            activeChild={activeChild}
+            onUpdateProfile={handleGarageUpdate}
+            soundFX={soundFX}
+          />
         )}
 
         {/* ==================== ПРОХОДЖЕННЯ МІСІЇ (+ МІНІ-УРОК У БУДНІ) ==================== */}
@@ -2966,6 +3017,42 @@ export default function App() {
               </div>
             </div>
 
+            {(() => {
+              const g = normalizeGarage(activeChild.garage);
+              const mainCar = g.ownedCars.find((c) => c.instanceId === g.activeInstanceId);
+              if (!mainCar) return null;
+              const model = getCarById(mainCar.carId);
+              return (
+                <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-3xl p-5 border-2 border-amber-400/40 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
+                  <div className="w-full sm:w-56 shrink-0 bg-black/30 rounded-2xl p-2 border border-white/10">
+                    <CarIllustration
+                      carId={mainCar.carId}
+                      paint={mainCar.paint}
+                      wheels={mainCar.wheels}
+                      spoiler={mainCar.spoiler}
+                      neon={mainCar.neon}
+                      decal={mainCar.decal}
+                      className="w-full h-24"
+                    />
+                  </div>
+                  <div className="flex-1 text-center sm:text-left">
+                    <p className="text-xs font-extrabold uppercase text-amber-400">🏎️ Моє головне авто</p>
+                    <h3 className="text-xl font-black text-white">{model.name}</h3>
+                    <p className="text-xs text-indigo-200 font-medium">
+                      У твоєму гаражі авто: {g.ownedCars.length}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setChildTab('garage')}
+                    className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm transition shrink-0"
+                  >
+                    У Гараж →
+                  </button>
+                </div>
+              );
+            })()}
+
             <div className="bg-white/5 rounded-3xl p-6 border border-white/10 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-black text-white">🚀 Прогрес за 9 місяців 2 класу</h3>
@@ -3116,12 +3203,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Мобільна навігація дитини (4 вкладки, без батьківського розділу) */}
+      {/* Мобільна навігація дитини (5 вкладок, без батьківського розділу) */}
       {childTab !== 'play' && (
-        <nav className="sm:hidden fixed bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur border-t border-white/10 px-2 py-2 flex justify-around z-30">
+        <nav className="sm:hidden fixed bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur border-t border-white/10 px-1 py-2 flex justify-around z-30">
           {[
             { id: 'today', label: 'Сьогодні', icon: Sun },
             { id: 'calendar', label: 'Календар', icon: Calendar },
+            { id: 'garage', label: 'Гараж', icon: Car },
             { id: 'progress', label: 'Прогрес', icon: Trophy },
             { id: 'achievements', label: 'Нагороди', icon: Award },
           ].map((item) => {
@@ -3134,7 +3222,7 @@ export default function App() {
                   if (activeChild.soundEnabled) soundFX.playClick();
                   setChildTab(item.id);
                 }}
-                className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-xs font-bold ${
+                className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[11px] font-bold ${
                   active ? 'text-amber-400 bg-white/10' : 'text-slate-400'
                 }`}
               >
