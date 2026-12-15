@@ -22,6 +22,119 @@ const seededShuffle = (rng, arr) => {
   return copy;
 };
 
+// Безпечний парсер і обчислювач простих арифметичних виразів (+, -, ×, :) з урахуванням порядку дій
+export function parseAndEvalExpression(rawExpr) {
+  const cleaned = String(rawExpr || '')
+    .replace(/\s+/g, '')
+    .replace(/\*/g, '×')
+    .replace(/\//g, ':')
+    .replace(/÷/g, ':');
+
+  if (!cleaned) return { ok: false, error: 'empty' };
+
+  const tokens = cleaned.match(/\d+|[+\-×:]/g);
+  if (!tokens || tokens.join('') !== cleaned) return { ok: false, error: 'syntax' };
+  if (tokens.length < 3 || tokens.length % 2 === 0) return { ok: false, error: 'incomplete' };
+
+  const numbers = [];
+  const ops = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (i % 2 === 0) {
+      if (!/^\d+$/.test(tokens[i])) return { ok: false, error: 'syntax' };
+      numbers.push(Number(tokens[i]));
+    } else {
+      if (!/^[+\-×:]$/.test(tokens[i])) return { ok: false, error: 'syntax' };
+      ops.push(tokens[i]);
+    }
+  }
+
+  const nums1 = [numbers[0]];
+  const ops1 = [];
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i];
+    const nextNum = numbers[i + 1];
+    if (op === '×') {
+      nums1[nums1.length - 1] = nums1[nums1.length - 1] * nextNum;
+    } else if (op === ':') {
+      if (nextNum === 0 || nums1[nums1.length - 1] % nextNum !== 0) {
+        return { ok: false, error: 'division' };
+      }
+      nums1[nums1.length - 1] = nums1[nums1.length - 1] / nextNum;
+    } else {
+      ops1.push(op);
+      nums1.push(nextNum);
+    }
+  }
+
+  let value = nums1[0];
+  for (let i = 0; i < ops1.length; i++) {
+    if (ops1[i] === '+') value += nums1[i + 1];
+    else value -= nums1[i + 1];
+  }
+
+  return { ok: true, value, numbers, ops };
+}
+
+export function validateExpressionTask(exprInput, answerInput, task) {
+  const trimmedExpr = String(exprInput || '').trim();
+  const trimmedAns = String(answerInput || '').trim();
+
+  if (!trimmedExpr) {
+    return { status: 'missing-expr', message: 'Спочатку склади вираз із чисел задачі!' };
+  }
+
+  const parsed = parseAndEvalExpression(trimmedExpr);
+  if (!parsed.ok) {
+    return {
+      status: 'bad-expr',
+      message: 'Перевір запис виразу — між числами має стояти знак дії (+, -, × або :).',
+    };
+  }
+
+  const expectedNums = [...(task.expectedNumbers || [])].sort((a, b) => a - b);
+  const actualNums = [...parsed.numbers].sort((a, b) => a - b);
+  const numbersMatch =
+    expectedNums.length === actualNums.length &&
+    expectedNums.every((n, i) => n === actualNums[i]);
+
+  const expectedOps = task.expectedOps ? [...task.expectedOps].sort() : null;
+  const actualOps = [...parsed.ops].sort();
+  const opsMatch =
+    !expectedOps ||
+    (expectedOps.length === actualOps.length &&
+      expectedOps.every((op, i) => op === actualOps[i]));
+
+  const expectedVal = Number(task.answer);
+  const exprValid = numbersMatch && opsMatch && parsed.value === expectedVal;
+
+  if (!exprValid) {
+    return {
+      status: 'wrong-expr',
+      message: !numbersMatch
+        ? 'Використай саме ті числа, що є в умові задачі!'
+        : task.hint
+        ? `Перевір дію у виразі! Підказка: ${task.hint}`
+        : 'Перевір знак дії у виразі — перечитай умову задачі уважно.',
+    };
+  }
+
+  if (!trimmedAns) {
+    return {
+      status: 'missing-answer',
+      message: 'Вираз правильний! 👍 Тепер впиши відповідь після знаку «=».',
+    };
+  }
+
+  if (Number(trimmedAns) !== expectedVal) {
+    return {
+      status: 'wrong-answer',
+      message: 'Вираз складено правильно! 🎉 Але перевір обчислення відповіді.',
+    };
+  }
+
+  return { status: 'correct' };
+}
+
 const makeNumOptions = (rng, correct, min = 0, max = 100) => {
   const set = new Set([correct]);
   const deltas = [-10, -3, -2, -1, 1, 2, 3, 10];
@@ -390,14 +503,17 @@ const genUnitsTimeGeometry = (rng) => {
   const change = budget - price;
   const item = pick(rng, ['зошит', 'набір наліпок', 'пенал', 'комікс', 'конструктор']);
   return {
-    type: 'choice',
+    type: 'expression',
     subject: 'math',
-    prompt: `Було ${budget} грн. Купили ${item} за ${price} грн. Скільки здачі залишилось?`,
-    visual: `💵 ${budget} грн - ${price} грн`,
-    visualSize: 'text-3xl sm:text-4xl font-black text-emerald-700',
-    options: makeNumOptions(rng, change, 5, 95).map((v) => `${v} грн`),
-    answer: `${change} грн`,
-    hint: `Відніми ціну від суми: ${budget} - ${price} = ${change} грн.`,
+    prompt: `Було ${budget} грн. Купили ${item} за ${price} грн. Скільки гривень здачі залишилось?`,
+    visual: '💵',
+    visualSize: 'text-5xl',
+    expectedNumbers: [budget, price],
+    expectedOps: ['-'],
+    allowedOps: ['+', '-'],
+    unit: 'грн',
+    answer: String(change),
+    hint: `Щоб дізнатися здачу, від початкової суми відніми ціну покупки (${budget} - ${price}).`,
   };
 };
 
@@ -492,8 +608,17 @@ const genMultDiv = (rng, tables, allowTwoStep = false) => {
 };
 
 // Процедурні текстові задачі відповідно до вивченого матеріалу місяця (0..8)
+// Усі задачі у форматі `expression`: дитина сама читає умову, складає вираз і записує відповідь!
 const genWordProblem = (rng, monthIndex) => {
-  const hero = pick(rng, ['Максим', 'Оленка', 'Данилко', 'Софійка', 'Тарас', 'Катя', 'Артем']);
+  const hero = pick(rng, [
+    { name: 'Максим', gen: 'Максима', f: false },
+    { name: 'Оленка', gen: 'Оленки', f: true },
+    { name: 'Данилко', gen: 'Данилка', f: false },
+    { name: 'Софійка', gen: 'Софійки', f: true },
+    { name: 'Тарас', gen: 'Тараса', f: false },
+    { name: 'Катя', gen: 'Каті', f: true },
+    { name: 'Артем', gen: 'Артема', f: false },
+  ]);
   const item = pick(rng, [
     { nom: 'ракет', emoji: '🚀' },
     { nom: 'кристалів', emoji: '💎' },
@@ -503,34 +628,42 @@ const genWordProblem = (rng, monthIndex) => {
     { nom: 'роботів', emoji: '🤖' },
   ]);
 
+  const collected = hero.f ? 'зібрала' : 'зібрав';
+  const found = hero.f ? 'знайшла' : 'знайшов';
+  const gifted = hero.f ? 'подарувала' : 'подарував';
+  const gave = hero.f ? 'віддала' : 'віддав';
+
   // Вересень: прості задачі до 20
   if (monthIndex === 0) {
     const a = randInt(rng, 7, 12);
     const b = randInt(rng, 4, 8);
     const isAdd = rng() > 0.5;
-    const ans = isAdd ? a + b : a + b - b;
     if (isAdd) {
       return {
-        type: 'choice',
+        type: 'expression',
         subject: 'math',
-        prompt: `${hero} зібрав ${a} ${item.nom}, а потім знайшов ще ${b}. Скільки ${item.nom} стало?`,
-        visual: `${item.emoji} ${a} + ${b}`,
-        visualSize: 'text-4xl font-black text-indigo-700',
-        options: makeNumOptions(rng, a + b, 5, 25),
+        prompt: `${hero.name} ${collected} ${a} ${item.nom}, а потім ${found} ще ${b}. Скільки ${item.nom} стало?`,
+        visual: item.emoji,
+        visualSize: 'text-5xl',
+        expectedNumbers: [a, b],
+        expectedOps: ['+'],
+        allowedOps: ['+', '-'],
         answer: String(a + b),
-        hint: `Додай обидва числа: ${a} + ${b} = ${a + b}.`,
+        hint: '«Знайшов / знайшла ще» означає, що предметів стало більше — використай додавання (+).',
       };
     }
     const total = a + b;
     return {
-      type: 'numpad',
+      type: 'expression',
       subject: 'math',
-      prompt: `На полиці було ${total} ${item.nom}. ${hero} подарував другу ${b}. Скільки залишилось?`,
-      visual: `${item.emoji} ${total} - ${b}`,
-      visualSize: 'text-4xl font-black text-indigo-700',
-      options: [],
+      prompt: `На полиці було ${total} ${item.nom}. ${hero.name} ${gifted} другу ${b}. Скільки залишилось?`,
+      visual: item.emoji,
+      visualSize: 'text-5xl',
+      expectedNumbers: [total, b],
+      expectedOps: ['-'],
+      allowedOps: ['+', '-'],
       answer: String(a),
-      hint: `Відніми від початкової кількості: ${total} - ${b} = ${a}.`,
+      hint: 'Предметів стало менше — від початкової кількості відніми подаровані (-).',
     };
   }
 
@@ -542,14 +675,16 @@ const genWordProblem = (rng, monthIndex) => {
       const diff = randInt(rng, 4, 12);
       const ans = a - diff;
       return {
-        type: 'choice',
+        type: 'expression',
         subject: 'math',
         prompt: `У першій коробці ${a} ${item.nom}, а в другій — на ${diff} менше. Скільки ${item.nom} у другій коробці?`,
-        visual: `${item.emoji} ${a}  |  на ${diff} менше`,
-        visualSize: 'text-3xl font-bold text-indigo-700',
-        options: makeNumOptions(rng, ans, 2, 70),
+        visual: item.emoji,
+        visualSize: 'text-5xl',
+        expectedNumbers: [a, diff],
+        expectedOps: ['-'],
+        allowedOps: ['+', '-'],
         answer: String(ans),
-        hint: `«На ${diff} менше» означає віднімання: ${a} - ${diff} = ${ans}.`,
+        hint: `«На ${diff} менше» означає дію віднімання (-).`,
       };
     }
     if (mode === 1) {
@@ -557,28 +692,32 @@ const genWordProblem = (rng, monthIndex) => {
       const diff = randInt(rng, 5, 14);
       const ans = a + diff;
       return {
-        type: 'numpad',
+        type: 'expression',
         subject: 'math',
         prompt: `На одній планеті ${a} ${item.nom}, а на другій — на ${diff} більше. Скільки на другій планеті?`,
-        visual: `${item.emoji} ${a}  |  на ${diff} більше`,
-        visualSize: 'text-3xl font-bold text-indigo-700',
-        options: [],
+        visual: item.emoji,
+        visualSize: 'text-5xl',
+        expectedNumbers: [a, diff],
+        expectedOps: ['+'],
+        allowedOps: ['+', '-'],
         answer: String(ans),
-        hint: `«На ${diff} більше» означає додавання: ${a} + ${diff} = ${ans}.`,
+        hint: `«На ${diff} більше» означає дію додавання (+).`,
       };
     }
     const big = randInt(rng, 22, 48);
     const small = randInt(rng, 10, big - 5);
     const ans = big - small;
     return {
-      type: 'choice',
+      type: 'expression',
       subject: 'math',
-      prompt: `У ${hero} є ${big} ${item.nom}, а у друга — ${small}. На скільки більше ${item.nom} у ${hero}?`,
-      visual: `${item.emoji} ${big}  vs  ${small}`,
-      visualSize: 'text-3xl font-bold text-indigo-700',
-      options: makeNumOptions(rng, ans, 2, 50).map((n) => `На ${n}`),
-      answer: `На ${ans}`,
-      hint: `Щоб дізнатися, на скільки більше, від більшого відніми менше: ${big} - ${small} = ${ans}.`,
+      prompt: `У ${hero.gen} є ${big} ${item.nom}, а у друга — ${small}. На скільки більше ${item.nom} у ${hero.gen}?`,
+      visual: item.emoji,
+      visualSize: 'text-5xl',
+      expectedNumbers: [big, small],
+      expectedOps: ['-'],
+      allowedOps: ['+', '-'],
+      answer: String(ans),
+      hint: 'Щоб дізнатися, на скільки одне число більше за інше, від більшого відніми менше (-).',
     };
   }
 
@@ -589,14 +728,16 @@ const genWordProblem = (rng, monthIndex) => {
     const c = randInt(rng, 5, 14);
     const ans = a + b - c;
     return {
-      type: 'choice',
+      type: 'expression',
       subject: 'math',
-      prompt: `Задача на 2 дії: Було ${a} ${item.nom}. ${hero} знайшов ще ${b}, а потім ${c} віддав друзям. Скільки залишилось?`,
-      visual: `${item.emoji} ${a} ➡️ +${b} ➡️ -${c}`,
-      visualSize: 'text-3xl font-bold text-indigo-700',
-      options: makeNumOptions(rng, ans, 4, 70),
+      prompt: `Задача на 2 дії: Було ${a} ${item.nom}. ${hero.name} ${found} ще ${b}, а потім ${c} ${gave} друзям. Скільки залишилось?`,
+      visual: item.emoji,
+      visualSize: 'text-5xl',
+      expectedNumbers: [a, b, c],
+      expectedOps: ['+', '-'],
+      allowedOps: ['+', '-'],
       answer: String(ans),
-      hint: `1) ${a} + ${b} = ${a + b}. 2) ${a + b} - ${c} = ${ans}.`,
+      hint: `Запиши вираз на 2 дії: спочатку додай ${b}, а потім відніми ${c}.`,
     };
   }
 
@@ -606,31 +747,35 @@ const genWordProblem = (rng, monthIndex) => {
     monthIndex === 6 ? [2, 3, 4, 5] :
     [3, 4, 5, 6, 7, 8, 9];
   const k = pick(rng, tables);
-  const perBox = randInt(rng, 2, 8);
+  const perBox = randInt(rng, 3, 8);
   const isDiv = rng() > 0.5;
   if (!isDiv) {
     const ans = k * perBox;
     return {
-      type: rng() > 0.5 ? 'numpad' : 'choice',
+      type: 'expression',
       subject: 'math',
       prompt: `У ${k} космічних коробках по ${perBox} ${item.nom}. Скільки всього ${item.nom}?`,
-      visual: `${item.emoji} ${perBox} × ${k}`,
-      visualSize: 'text-4xl font-black text-blue-700',
-      options: makeNumOptions(rng, ans, 4, 90),
+      visual: item.emoji,
+      visualSize: 'text-5xl',
+      expectedNumbers: [k, perBox],
+      expectedOps: ['×'],
+      allowedOps: ['+', '-', '×', ':'],
       answer: String(ans),
-      hint: `Помнож кількість у коробці на кількість коробок: ${perBox} × ${k} = ${ans}.`,
+      hint: 'У кожній коробці однакова кількість — використай множення (×).',
     };
   }
   const total = k * perBox;
   return {
-    type: 'choice',
+    type: 'expression',
     subject: 'math',
     prompt: `${total} ${item.nom} розклали порівну у ${k} кошиків. Скільки ${item.nom} у кожному кошику?`,
-    visual: `${item.emoji} ${total} : ${k}`,
-    visualSize: 'text-4xl font-black text-indigo-700',
-    options: makeNumOptions(rng, perBox, 1, 12),
+    visual: item.emoji,
+    visualSize: 'text-5xl',
+    expectedNumbers: [total, k],
+    expectedOps: [':'],
+    allowedOps: ['+', '-', '×', ':'],
     answer: String(perBox),
-    hint: `Поділи загальну кількість порівну: ${total} : ${k} = ${perBox}.`,
+    hint: 'Слово «порівну» підказує дію ділення (:).',
   };
 };
 

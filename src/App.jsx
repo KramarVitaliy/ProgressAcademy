@@ -42,7 +42,10 @@ import {
   WEEKDAY_SHORT,
 } from './curriculum/calendar';
 import { getMissionsForDay } from './curriculum/syllabus';
-import { generateTasksForDayMission } from './curriculum/taskGenerator';
+import {
+  generateTasksForDayMission,
+  validateExpressionTask,
+} from './curriculum/taskGenerator';
 import { getLessonForMission } from './curriculum/lessons';
 
 // ============================================================================
@@ -411,6 +414,9 @@ export default function App() {
   const [taskHadMistake, setTaskHadMistake] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [numpadValue, setNumpadValue] = useState('');
+  const [exprInput, setExprInput] = useState('');
+  const [exprAnswerInput, setExprAnswerInput] = useState('');
+  const [exprFocus, setExprFocus] = useState('expr'); // 'expr' | 'answer'
   const [sequenceBuilt, setSequenceBuilt] = useState([]);
   const [missionComplete, setMissionComplete] = useState(null);
   const [sessionStats, setSessionStats] = useState({ math: [0, 0], lang: [0, 0], logic: [0, 0] });
@@ -913,6 +919,9 @@ export default function App() {
     setTaskHadMistake(false);
     setFeedback(null);
     setNumpadValue('');
+    setExprInput('');
+    setExprAnswerInput('');
+    setExprFocus('expr');
     setSequenceBuilt([]);
     setMissionComplete(null);
     setSessionStats({ math: [0, 0], lang: [0, 0], logic: [0, 0] });
@@ -1078,6 +1087,9 @@ export default function App() {
         setTaskHadMistake(false);
         setFeedback(null);
         setNumpadValue('');
+        setExprInput('');
+        setExprAnswerInput('');
+        setExprFocus('expr');
         setSequenceBuilt([]);
       } else {
         finishMission(mistakes, nextStats);
@@ -1113,6 +1125,86 @@ export default function App() {
     } else {
       handleWrongTask(task.hint);
       setNumpadValue('');
+    }
+  };
+
+  const handleExpressionDigit = (digit) => {
+    if (feedback?.type === 'correct') return;
+    if (activeChild?.soundEnabled) soundFX.playClick();
+    if (exprFocus === 'expr') {
+      if (exprInput.length < 18) setExprInput((v) => v + digit);
+    } else {
+      if (exprAnswerInput.length < 4) setExprAnswerInput((v) => v + digit);
+    }
+  };
+
+  const handleExpressionOp = (op) => {
+    if (feedback?.type === 'correct') return;
+    if (activeChild?.soundEnabled) soundFX.playClick();
+    setExprFocus('expr');
+    setExprInput((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return prev;
+      // Якщо в кінці вже є знак дії — замінюємо його новим
+      if (/[+\-×:]$/.test(trimmed)) {
+        return trimmed.slice(0, -1).trimEnd() + ` ${op} `;
+      }
+      if (trimmed.length >= 16) return prev;
+      return `${trimmed} ${op} `;
+    });
+  };
+
+  const handleExpressionBackspace = () => {
+    if (feedback?.type === 'correct') return;
+    if (exprFocus === 'answer') {
+      if (exprAnswerInput.length > 0) {
+        setExprAnswerInput((v) => v.slice(0, -1));
+      } else {
+        setExprFocus('expr');
+      }
+    } else {
+      setExprInput((prev) => {
+        if (!prev) return '';
+        if (prev.endsWith(' ')) return prev.slice(0, -3).trimEnd();
+        return prev.slice(0, -1);
+      });
+    }
+  };
+
+  const handleExpressionSubmit = () => {
+    if (feedback?.type === 'correct') return;
+    const task = tasks[currentIdx];
+    const res = validateExpressionTask(exprInput, exprAnswerInput, task);
+
+    if (res.status === 'correct') {
+      handleCorrectTask();
+      return;
+    }
+
+    if (res.status === 'missing-expr') {
+      setExprFocus('expr');
+      setFeedback({ type: 'wrong', text: res.message });
+      return;
+    }
+
+    if (res.status === 'missing-answer') {
+      if (activeChild?.soundEnabled) soundFX.playClick();
+      setExprFocus('answer');
+      setFeedback({ type: 'wrong', text: res.message });
+      return;
+    }
+
+    // Помилка у виразі або у відповіді
+    setMistakes((m) => m + 1);
+    setTaskHadMistake(true);
+    if (activeChild?.soundEnabled) soundFX.playWrong();
+    setFeedback({ type: 'wrong', text: res.message });
+
+    if (res.status === 'wrong-answer') {
+      setExprAnswerInput('');
+      setExprFocus('answer');
+    } else {
+      setExprFocus('expr');
     }
   };
 
@@ -2586,6 +2678,115 @@ export default function App() {
                         {tasks[currentIdx].visual}
                       </div>
                     </div>
+
+                    {tasks[currentIdx].type === 'expression' && (
+                      <div className="max-w-sm mx-auto space-y-4">
+                        <p className="text-xs font-extrabold uppercase tracking-wide text-center text-indigo-600">
+                          ✍️ Спочатку склади вираз, а потім впиши відповідь:
+                        </p>
+
+                        {/* Поля «Вираз = Відповідь» */}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setExprFocus('expr')}
+                            className={`flex-1 min-h-[60px] px-3 py-2 rounded-2xl border-2 flex flex-col items-center justify-center transition ${
+                              exprFocus === 'expr'
+                                ? 'bg-indigo-50 border-indigo-500 ring-4 ring-indigo-200'
+                                : 'bg-slate-100 border-slate-200 hover:border-indigo-300'
+                            }`}
+                          >
+                            <span className="text-[10px] font-extrabold uppercase text-slate-400">Вираз</span>
+                            <span className="text-2xl sm:text-3xl font-black text-indigo-900 leading-tight">
+                              {exprInput || <span className="text-slate-300 text-lg">напр. 12 - 5</span>}
+                            </span>
+                          </button>
+
+                          <span className="text-3xl font-black text-slate-400 shrink-0">=</span>
+
+                          <button
+                            type="button"
+                            onClick={() => setExprFocus('answer')}
+                            className={`w-24 sm:w-28 min-h-[60px] px-2 py-2 rounded-2xl border-2 flex flex-col items-center justify-center transition shrink-0 ${
+                              exprFocus === 'answer'
+                                ? 'bg-emerald-50 border-emerald-500 ring-4 ring-emerald-200'
+                                : 'bg-slate-100 border-slate-200 hover:border-emerald-300'
+                            }`}
+                          >
+                            <span className="text-[10px] font-extrabold uppercase text-slate-400">
+                              Відповідь{tasks[currentIdx].unit ? ` (${tasks[currentIdx].unit})` : ''}
+                            </span>
+                            <span className="text-2xl sm:text-3xl font-black text-emerald-700 leading-tight">
+                              {exprAnswerInput || <span className="text-slate-300">?</span>}
+                            </span>
+                          </button>
+                        </div>
+
+                        {/* Кнопки математичних знаків + кнопка «=» для переходу до відповіді */}
+                        <div className="flex items-center justify-center gap-2">
+                          {(tasks[currentIdx].allowedOps || ['+', '-', '×', ':']).map((op) => (
+                            <button
+                              key={op}
+                              type="button"
+                              onClick={() => handleExpressionOp(op)}
+                              className="flex-1 py-2.5 rounded-2xl bg-indigo-100 hover:bg-indigo-200 border-2 border-indigo-300 text-2xl font-black text-indigo-800 active:scale-95 transition"
+                            >
+                              {op}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (activeChild?.soundEnabled) soundFX.playClick();
+                              setExprFocus('answer');
+                            }}
+                            title="Перейти до введення відповіді"
+                            className={`flex-1 py-2.5 rounded-2xl border-2 text-2xl font-black active:scale-95 transition ${
+                              exprFocus === 'answer'
+                                ? 'bg-amber-400 border-amber-500 text-slate-950'
+                                : 'bg-amber-100 hover:bg-amber-200 border-amber-300 text-amber-800'
+                            }`}
+                          >
+                            =
+                          </button>
+                        </div>
+
+                        {/* Цифрова клавіатура */}
+                        <div className="grid grid-cols-3 gap-2.5">
+                          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                            <button
+                              key={digit}
+                              type="button"
+                              onClick={() => handleExpressionDigit(digit)}
+                              className="py-3.5 rounded-2xl bg-slate-50 hover:bg-indigo-50 border-2 border-slate-200 text-2xl font-black text-slate-800 active:scale-95 transition"
+                            >
+                              {digit}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={handleExpressionBackspace}
+                            className="py-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-200 text-rose-600 flex items-center justify-center active:scale-95 transition"
+                          >
+                            <Delete className="w-6 h-6" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExpressionDigit('0')}
+                            className="py-3.5 rounded-2xl bg-slate-50 hover:bg-indigo-50 border-2 border-slate-200 text-2xl font-black text-slate-800 active:scale-95 transition"
+                          >
+                            0
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleExpressionSubmit}
+                            className="py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-lg flex items-center justify-center active:scale-95 transition shadow"
+                          >
+                            OK
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {tasks[currentIdx].type === 'numpad' && (
                       <div className="max-w-xs mx-auto space-y-4">
