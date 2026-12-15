@@ -10,8 +10,10 @@ import {
   Crown,
   Lock,
   X,
+  Box,
 } from 'lucide-react';
 import CarIllustration from './CarIllustration';
+import CarViewer3D from './CarViewer3D';
 import {
   CARS_CATALOG,
   PAINT_OPTIONS,
@@ -43,8 +45,10 @@ export default function GarageView({ activeChild, onUpdateProfile, soundFX }) {
     () => garage.activeInstanceId || garage.ownedCars[0]?.instanceId || null
   );
   const [tuningCategory, setTuningCategory] = useState('paint');
-  const [previewOverride, setPreviewOverride] = useState(null); // { category, optionId }
+  const [previewOverride, setPreviewOverride] = useState(null); // { category, option }
   const [sellConfirmCar, setSellConfirmCar] = useState(null);
+  const [inspect3DCar, setInspect3DCar] = useState(null); // { carId, paint, wheels, spoiler, neon, decal, shopModel?, ownedInstanceId? }
+  const [tuningViewMode, setTuningViewMode] = useState('3d'); // '3d' | '2d'
   const [notice, setNotice] = useState(null); // { type: 'ok' | 'warn', text }
 
   const showNotice = (text, type = 'ok') => {
@@ -332,8 +336,27 @@ export default function GarageView({ activeChild, onUpdateProfile, soundFX }) {
                       <span className="text-[11px] font-bold text-slate-400">{owned.boughtAt}</span>
                     </div>
 
-                    {/* Живий рендер машини */}
-                    <div className="bg-slate-950/70 rounded-2xl p-3 border border-white/10">
+                    {/* Живий рендер машини (клік відкриває 3D-огляд) */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeChild?.soundEnabled) soundFX?.playClick();
+                        setInspect3DCar({
+                          carId: owned.carId,
+                          paint: owned.paint,
+                          wheels: owned.wheels,
+                          spoiler: owned.spoiler,
+                          neon: owned.neon,
+                          decal: owned.decal,
+                          ownedInstanceId: owned.instanceId,
+                        });
+                      }}
+                      title="Відкрити огляд 360° у 3D"
+                      className="w-full bg-slate-950/70 hover:bg-slate-950 rounded-2xl p-3 border border-white/10 hover:border-indigo-400/60 transition relative group"
+                    >
+                      <span className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-indigo-500/30 border border-indigo-400/50 text-indigo-100 text-[10px] font-black flex items-center gap-1 group-hover:bg-indigo-500/50 transition">
+                        <Box className="w-3 h-3" /> 3D
+                      </span>
                       <CarIllustration
                         carId={owned.carId}
                         paint={owned.paint}
@@ -343,7 +366,7 @@ export default function GarageView({ activeChild, onUpdateProfile, soundFX }) {
                         decal={owned.decal}
                         className="w-full h-36"
                       />
-                    </div>
+                    </button>
 
                     {/* Кнопки дій */}
                     <div className="flex flex-wrap items-center gap-2">
@@ -432,8 +455,27 @@ export default function GarageView({ activeChild, onUpdateProfile, soundFX }) {
                     </div>
                   </div>
 
-                  {/* Прев’ю силуету */}
-                  <div className="bg-slate-950/75 rounded-2xl p-3 border border-white/10">
+                  {/* Прев’ю силуету (клік відкриває 360° 3D-огляд перед покупкою) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeChild?.soundEnabled) soundFX?.playClick();
+                      setInspect3DCar({
+                        carId: car.id,
+                        paint: defaultPaint,
+                        wheels: car.featured ? 'gold-drift' : 'classic',
+                        spoiler: car.featured ? 'lip' : 'none',
+                        neon: 'none',
+                        decal: 'none',
+                        shopModel: car,
+                      });
+                    }}
+                    title="Оглянути авто в 3D перед покупкою"
+                    className="w-full bg-slate-950/75 hover:bg-slate-950 rounded-2xl p-3 border border-white/10 hover:border-amber-400/60 transition relative group"
+                  >
+                    <span className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-indigo-500/30 border border-indigo-400/50 text-indigo-100 text-[10px] font-black flex items-center gap-1 group-hover:bg-amber-400 group-hover:text-slate-950 group-hover:border-amber-300 transition">
+                      <Box className="w-3 h-3" /> Огляд 3D
+                    </span>
                     <CarIllustration
                       carId={car.id}
                       paint={defaultPaint}
@@ -441,7 +483,7 @@ export default function GarageView({ activeChild, onUpdateProfile, soundFX }) {
                       spoiler={car.featured ? 'lip' : 'none'}
                       className="w-full h-32"
                     />
-                  </div>
+                  </button>
 
                   <p className="text-xs sm:text-sm text-indigo-200 font-medium">{car.desc}</p>
 
@@ -539,27 +581,49 @@ export default function GarageView({ activeChild, onUpdateProfile, soundFX }) {
                 </div>
               )}
 
-              {/* Подіум із живим прев’ю авто */}
-              <div className="bg-gradient-to-b from-slate-900 via-indigo-950/90 to-slate-950 rounded-3xl p-5 sm:p-7 border-2 border-indigo-400/40 shadow-2xl space-y-4">
+              {/* Подіум із живим 3D / 2D прев’ю авто */}
+              <div className="bg-gradient-to-b from-slate-900 via-indigo-950/90 to-slate-950 rounded-3xl p-4 sm:p-6 border-2 border-indigo-400/40 shadow-2xl space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-extrabold uppercase text-amber-400">
-                      🔧 Тюнінг-майстерня
+                      🔧 3D Тюнінг-майстерня
                     </span>
                     <h3 className="text-2xl font-black text-white">
                       {getCarById(selectedTuningCar.carId).name}
                     </h3>
                   </div>
-                  {previewOverride && (
-                    <span className="px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200 text-xs font-black flex items-center gap-1">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Режим примірки
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {previewOverride && (
+                      <span className="px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200 text-xs font-black flex items-center gap-1">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Примірка
+                      </span>
+                    )}
+                    <div className="flex rounded-xl bg-black/40 p-1 border border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => setTuningViewMode('3d')}
+                        className={`px-3 py-1 rounded-lg text-xs font-black transition ${
+                          tuningViewMode === '3d' ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        3D
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTuningViewMode('2d')}
+                        className={`px-3 py-1 rounded-lg text-xs font-black transition ${
+                          tuningViewMode === '2d' ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        2D
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="bg-black/40 rounded-2xl p-4 border border-white/10">
-                  <CarIllustration
+                {tuningViewMode === '3d' ? (
+                  <CarViewer3D
                     carId={selectedTuningCar.carId}
                     paint={
                       previewOverride?.category === 'paint'
@@ -586,9 +650,41 @@ export default function GarageView({ activeChild, onUpdateProfile, soundFX }) {
                         ? previewOverride.option.id
                         : selectedTuningCar.decal
                     }
-                    className="w-full h-44 sm:h-52"
+                    heightClass="h-72 sm:h-96"
                   />
-                </div>
+                ) : (
+                  <div className="bg-black/40 rounded-2xl p-4 border border-white/10">
+                    <CarIllustration
+                      carId={selectedTuningCar.carId}
+                      paint={
+                        previewOverride?.category === 'paint'
+                          ? previewOverride.option.id
+                          : selectedTuningCar.paint
+                      }
+                      wheels={
+                        previewOverride?.category === 'wheels'
+                          ? previewOverride.option.id
+                          : selectedTuningCar.wheels
+                      }
+                      spoiler={
+                        previewOverride?.category === 'spoiler'
+                          ? previewOverride.option.id
+                          : selectedTuningCar.spoiler
+                      }
+                      neon={
+                        previewOverride?.category === 'neon'
+                          ? previewOverride.option.id
+                          : selectedTuningCar.neon
+                      }
+                      decal={
+                        previewOverride?.category === 'decal'
+                          ? previewOverride.option.id
+                          : selectedTuningCar.decal
+                      }
+                      className="w-full h-44 sm:h-52"
+                    />
+                  </div>
+                )}
 
                 {/* Панель покупки, якщо активована примірка платної деталі */}
                 {previewOverride && (
@@ -700,6 +796,82 @@ export default function GarageView({ activeChild, onUpdateProfile, soundFX }) {
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {/* Модальне вікно 3D-огляду авто (з Гаража або Автомагазину) */}
+      {inspect3DCar && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-slate-900 border-2 border-indigo-400/50 rounded-3xl p-4 sm:p-6 max-w-3xl w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1">
+                  <Box className="w-3.5 h-3.5" /> Інтерактивний 3D-шоурум 360°
+                </span>
+                <h3 className="text-xl sm:text-2xl font-black text-white">
+                  {getCarById(inspect3DCar.carId).name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspect3DCar(null)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <CarViewer3D
+              carId={inspect3DCar.carId}
+              paint={inspect3DCar.paint}
+              wheels={inspect3DCar.wheels}
+              spoiler={inspect3DCar.spoiler}
+              neon={inspect3DCar.neon}
+              decal={inspect3DCar.decal}
+              heightClass="h-72 sm:h-[420px]"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs sm:text-sm text-indigo-200 font-medium">
+                {getCarById(inspect3DCar.carId).desc}
+              </p>
+              <div className="flex items-center gap-2 ml-auto">
+                {inspect3DCar.ownedInstanceId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTuningCarId(inspect3DCar.ownedInstanceId);
+                      setTuningViewMode('3d');
+                      setInspect3DCar(null);
+                      setSubTab('tuning');
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-black text-sm flex items-center gap-1.5 shadow-lg"
+                  >
+                    <Wrench className="w-4 h-4" />
+                    Тюнінг у 3D
+                  </button>
+                )}
+                {inspect3DCar.shopModel && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const model = inspect3DCar.shopModel;
+                      setInspect3DCar(null);
+                      await handleBuyCar(model);
+                    }}
+                    className={`px-5 py-2.5 rounded-xl font-black text-sm flex items-center gap-1.5 shadow-lg ${
+                      stars >= inspect3DCar.shopModel.price
+                        ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950'
+                        : 'bg-white/10 text-slate-400'
+                    }`}
+                  >
+                    <ShoppingBag className="w-4 h-4" />
+                    Купити за {inspect3DCar.shopModel.price} ⭐
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
