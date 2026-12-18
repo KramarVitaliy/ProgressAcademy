@@ -13,17 +13,25 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
+    function isAnonymousUser() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
     // Єдиний адміністратор (Батько) — повний доступ до всіх профілів і кодів
     function isAdmin() {
       return hasVerifiedEmail()
         && request.auth.token.email.lower() == 'kramarenko.199@gmail.com';
     }
 
-    // Перевірка, чи профіль належить поточній дитині (за UID або заздалегідь вказаним Email)
-    // Примітка: порівняння без .lower() на полі документа потрібне для коректної роботи Firestore query rules
+    // Перевірка, чи профіль належить поточній дитині:
+    // 1) за прив'язаним Google UID (childUid)
+    // 2) за підключеним пристроєм через 6-значний код без Google (deviceUids)
+    // 3) за заздалегідь вказаним адміном Google Email (childEmail)
     function isOwnChildProfile(data) {
       return isSignedIn() && (
         data.childUid == request.auth.uid
+        || (data.deviceUids is list && request.auth.uid in data.deviceUids)
         || (
           hasVerifiedEmail()
           && data.childEmail == request.auth.token.email.lower()
@@ -40,8 +48,8 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt;
     }
 
-    // Одноразова прив'язка Google-акаунта дитини до вільного профілю за 6-значним кодом запрошення
-    function isValidInviteClaim() {
+    // Одноразова прив'язка Google-акаунта дитини до вільного профілю за 6-значним кодом
+    function isValidGoogleInviteClaim() {
       return hasVerifiedEmail()
         && resource.data.childUid == null
         && (
@@ -60,6 +68,24 @@ service cloud.firestore {
         ]);
     }
 
+    // Вхід дитини за 6-значним кодом запрошення БЕЗ Google-акаунта (через Anonymous Auth)
+    // Серверно перевіряє точний збіг 6-значного inviteCode і додає UID пристрою в deviceUids
+    function isValidCodeDeviceJoin() {
+      return isAnonymousUser()
+        && request.resource.data.claimedInviteCode == resource.data.inviteCode
+        && request.resource.data.deviceUids is list
+        && request.auth.uid in request.resource.data.deviceUids
+        && (
+          !(resource.data.deviceUids is list)
+          || request.resource.data.deviceUids.hasAll(resource.data.deviceUids)
+        )
+        && request.resource.data.deviceUids.size() <= 25
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'deviceUids',
+          'claimedInviteCode'
+        ]);
+    }
+
     // Колекція профілів дітей
     match /children_profiles/{profileId} {
       // Повний доступ (читання, створення, редагування, видалення, скидання прогресу) — лише для адміна
@@ -68,16 +94,30 @@ service cloud.firestore {
       // Дитина може читати лише свій профіль
       allow read: if isOwnChildProfile(resource.data);
 
-      // Дитина може оновлювати прогрес/налаштування свого профілю або прив'язатися за кодом запрошення
+      // Дитина може оновлювати прогрес/гараж/налаштування свого профілю
+      // або підключитися за правильним 6-значним кодом (із Google або без Google)
       allow update: if (
         isOwnChildProfile(resource.data)
         && immutableAdminFieldsUnchanged()
-        && request.resource.data.childUid == request.auth.uid
         && (
-          request.resource.data.childEmail == resource.data.childEmail
-          || (hasVerifiedEmail() && request.resource.data.childEmail == request.auth.token.email.lower())
+          (
+            isAnonymousUser()
+            && resource.data.deviceUids is list
+            && request.auth.uid in resource.data.deviceUids
+            && request.resource.data.childUid == resource.data.childUid
+            && request.resource.data.childEmail == resource.data.childEmail
+            && request.resource.data.deviceUids == resource.data.deviceUids
+          )
+          || (
+            !isAnonymousUser()
+            && request.resource.data.childUid == request.auth.uid
+            && (
+              request.resource.data.childEmail == resource.data.childEmail
+              || (hasVerifiedEmail() && request.resource.data.childEmail == request.auth.token.email.lower())
+            )
+          )
         )
-      ) || isValidInviteClaim();
+      ) || isValidGoogleInviteClaim() || isValidCodeDeviceJoin();
     }
 
     // Коди запрошення: дозволено лише точкове читання (get) за точним кодом, без перегляду списку (list)

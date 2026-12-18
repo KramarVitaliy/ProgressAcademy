@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   signInWithPopup,
+  signInAnonymously,
   signOut,
   onAuthStateChanged,
 } from 'firebase/auth';
@@ -15,6 +16,7 @@ import {
   getDocs,
   query,
   where,
+  arrayUnion,
 } from 'firebase/firestore';
 import {
   auth,
@@ -204,6 +206,7 @@ const createEmptyChildProfile = (name, avatarId, adminUid, inviteCode, preAssign
   childName: name,
   avatarId: avatarId || 'astro',
   childUid: null,
+  deviceUids: [],
   childEmail: preAssignedEmail ? preAssignedEmail.trim().toLowerCase() : '',
   childPhotoURL: null,
   stars: 0,
@@ -461,7 +464,8 @@ export default function App() {
   const [confirmModal, setConfirmModal] = useState(null); // { type: 'reset' | 'delete' | 'unlink', child }
 
   const userEmail = useMemo(() => (user?.email ? normalizeEmail(user.email) : ''), [user]);
-  const isAdmin = Boolean(user && userEmail === ADMIN_EMAIL);
+  const isAdmin = Boolean(user && !user.isAnonymous && userEmail === ADMIN_EMAIL);
+  const syncedInviteCodesRef = useRef(new Set());
 
   // Очищення параметра ?invite= з адресного рядка після успішної прив’язки
   const clearInviteParamFromUrl = () => {
@@ -531,7 +535,7 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // 3A) Для АДМІНІСТРАТОРА: реальна підписка на всі профілі дітей
+  // 3A) Для АДМІНІСТРАТОРА: реальна підписка на всі профілі дітей (+ автосинхронізація індексу кодів)
   useEffect(() => {
     if (!user || !db || !isAdmin) return;
     setProfileLoading(true);
@@ -544,6 +548,16 @@ export default function App() {
         setAllChildren(list);
         setProfileLoading(false);
         setDbError('');
+
+        // Гарантуємо, що для всіх наявних профілів існує запис у invite_codes/{code}
+        list.forEach((child) => {
+          if (!child.inviteCode) return;
+          const key = `${child.id}:${child.inviteCode.toUpperCase()}`;
+          if (!syncedInviteCodesRef.current.has(key)) {
+            syncedInviteCodesRef.current.add(key);
+            syncInviteCodeIndex(child.inviteCode, child.id, child.childName);
+          }
+        });
       },
       (err) => {
         console.error('Помилка читання профілів адміном:', err);
@@ -555,9 +569,13 @@ export default function App() {
     return () => unsubChildren();
   }, [user, isAdmin]);
 
-  // 3B) Прив’язка профілю дитини за 6-значним кодом запрошення
-  const claimProfileByCode = async (rawCode) => {
-    if (!user || !db || isAdmin) return false;
+  // 3B) Підключення профілю дитини за 6-значним кодом (працює І з Google, І без Google через Anonymous Auth)
+  const claimProfileByCode = async (rawCode, targetUser = null) => {
+    const activeUser = targetUser || user;
+    if (!activeUser || !db) return false;
+    const activeEmail = activeUser.email ? normalizeEmail(activeUser.email) : '';
+    if (!activeUser.isAnonymous && activeEmail === ADMIN_EMAIL) return false;
+
     const cleanCode = String(rawCode || '').replace(/[\s-]+/g, '').toUpperCase();
     if (cleanCode.length !== 6) {
       setAuthError('Код запрошення має складатися з 6 символів (наприклад, K7M9P2).');
@@ -569,7 +587,7 @@ export default function App() {
     try {
       const codeSnap = await getDoc(doc(db, INVITE_CODES_COLLECTION, cleanCode));
       if (!codeSnap.exists()) {
-        setAuthError('Код запрошення не знайдено. Перевір правильність символів і спробуй ще раз.');
+        setAuthError('Код запрошення не знайдено. Перевір правильність 6 символів і спробуй ще раз.');
         return false;
       }
 
@@ -579,12 +597,21 @@ export default function App() {
         return false;
       }
 
-      await updateDoc(doc(db, CHILDREN_COLLECTION, profileId), {
-        childUid: user.uid,
-        childEmail: userEmail,
-        childPhotoURL: user.photoURL || null,
-        claimedInviteCode: cleanCode,
-      });
+      if (activeUser.isAnonymous) {
+        // Вхід за кодом БЕЗ Google-акаунта: додаємо UID пристрою в deviceUids
+        await updateDoc(doc(db, CHILDREN_COLLECTION, profileId), {
+          deviceUids: arrayUnion(activeUser.uid),
+          claimedInviteCode: cleanCode,
+        });
+      } else {
+        // Прив’язка Google-акаунта дитини
+        await updateDoc(doc(db, CHILDREN_COLLECTION, profileId), {
+          childUid: activeUser.uid,
+          childEmail: activeEmail,
+          childPhotoURL: activeUser.photoURL || null,
+          claimedInviteCode: cleanCode,
+        });
+      }
 
       setBoundChildDocId(profileId);
       setUrlInviteCode(null);
@@ -593,9 +620,13 @@ export default function App() {
       setChildTab('today');
       return true;
     } catch (err) {
-      console.error('Помилка прив’язки за кодом:', err);
+      console.error('Помилка підключення за кодом:', err);
       if (err?.code === 'permission-denied') {
-        setAuthError('Цей код уже використано для іншого Google-акаунта або профіль закріплений за іншим Email.');
+        setAuthError(
+          activeUser.isAnonymous
+            ? 'Не вдалося увійти за кодом. Перевірте, що в Firebase Console оновлено firestore.rules.'
+            : 'Цей код уже використано для іншого Google-акаунта або профіль закріплений за іншим Email.'
+        );
       } else {
         setAuthError('Не вдалося підключити профіль. Перевір інтернет-з’єднання та спробуй ще раз.');
       }
@@ -605,7 +636,40 @@ export default function App() {
     }
   };
 
-  // 3C) Для ДИТИНИ: пошук профілю за UID -> за Email (автов’язка) -> за ?invite=КОД
+  // Прямий вхід дитини за 6-значним кодом зі стартового екрана (БЕЗ Google-акаунта!)
+  const handleCodeLoginFromLanding = async (e) => {
+    e.preventDefault();
+    if (!auth) return;
+    const cleanCode = String(inviteInput || '').replace(/[\s-]+/g, '').toUpperCase();
+    if (cleanCode.length !== 6) {
+      setAuthError('Введи 6-значний код запрошення (наприклад, K7M9P2).');
+      return;
+    }
+
+    setAuthError('');
+    setAuthInfo('');
+    setCheckingInvite(true);
+    try {
+      const cred = await signInAnonymously(auth);
+      const ok = await claimProfileByCode(cleanCode, cred.user);
+      if (!ok) {
+        await signOut(auth);
+      }
+    } catch (err) {
+      console.error('Помилка анонімного входу за кодом:', err);
+      if (err?.code === 'auth/operation-not-allowed' || err?.code === 'auth/admin-restricted-operation') {
+        setAuthError(
+          'Увімкніть «Anonymous» у Firebase Console → Authentication → Sign-in method, щоб дозволити вхід за кодом без Google.'
+        );
+      } else {
+        setAuthError('Не вдалося увійти за кодом. Перевір інтернет-з’єднання та спробуй ще раз.');
+      }
+    } finally {
+      setCheckingInvite(false);
+    }
+  };
+
+  // 3C) Для ДИТИНИ: пошук профілю за UID / deviceUids -> за Email -> за ?invite=КОД
   useEffect(() => {
     if (!user || !db || isAdmin || boundChildDocId) return;
     let cancelled = false;
@@ -615,48 +679,61 @@ export default function App() {
       setDbError('');
       setAuthError('');
       try {
-        // 1. Шукаємо вже прив’язаний профіль за Google UID
-        const uidSnap = await getDocs(
-          query(collection(db, CHILDREN_COLLECTION), where('childUid', '==', user.uid))
-        );
-        if (cancelled) return;
-        if (!uidSnap.empty) {
-          setBoundChildDocId(uidSnap.docs[0].id);
-          clearInviteParamFromUrl();
-          return;
-        }
-
-        // 2. Шукаємо профіль, у якому email заздалегідь вказано адміном
-        if (userEmail) {
-          const emailSnap = await getDocs(
-            query(collection(db, CHILDREN_COLLECTION), where('childEmail', '==', userEmail))
+        if (user.isAnonymous) {
+          // 1. Якщо пристрій уже входив за кодом — знаходимо його профіль у deviceUids
+          const devSnap = await getDocs(
+            query(collection(db, CHILDREN_COLLECTION), where('deviceUids', 'array-contains', user.uid))
           );
           if (cancelled) return;
-          if (!emailSnap.empty) {
-            const matched = emailSnap.docs[0];
-            const data = matched.data();
-            if (!data.childUid || data.childUid === user.uid) {
-              await updateDoc(doc(db, CHILDREN_COLLECTION, matched.id), {
-                childUid: user.uid,
-                childEmail: userEmail,
-                childPhotoURL: user.photoURL || null,
-              });
-              if (cancelled) return;
-              setBoundChildDocId(matched.id);
-              clearInviteParamFromUrl();
-              return;
+          if (!devSnap.empty) {
+            setBoundChildDocId(devSnap.docs[0].id);
+            clearInviteParamFromUrl();
+            return;
+          }
+        } else {
+          // 1. Шукаємо вже прив’язаний профіль за Google UID
+          const uidSnap = await getDocs(
+            query(collection(db, CHILDREN_COLLECTION), where('childUid', '==', user.uid))
+          );
+          if (cancelled) return;
+          if (!uidSnap.empty) {
+            setBoundChildDocId(uidSnap.docs[0].id);
+            clearInviteParamFromUrl();
+            return;
+          }
+
+          // 2. Шукаємо профіль, у якому email заздалегідь вказано адміном
+          if (userEmail) {
+            const emailSnap = await getDocs(
+              query(collection(db, CHILDREN_COLLECTION), where('childEmail', '==', userEmail))
+            );
+            if (cancelled) return;
+            if (!emailSnap.empty) {
+              const matched = emailSnap.docs[0];
+              const data = matched.data();
+              if (!data.childUid || data.childUid === user.uid) {
+                await updateDoc(doc(db, CHILDREN_COLLECTION, matched.id), {
+                  childUid: user.uid,
+                  childEmail: userEmail,
+                  childPhotoURL: user.photoURL || null,
+                });
+                if (cancelled) return;
+                setBoundChildDocId(matched.id);
+                clearInviteParamFromUrl();
+                return;
+              }
             }
           }
         }
 
-        // 3. Якщо є ?invite=КОД у посиланні — прив’язуємося автоматично
+        // 3. Якщо є ?invite=КОД у посиланні — підключаємося автоматично
         if (urlInviteCode) {
-          const ok = await claimProfileByCode(urlInviteCode);
+          const ok = await claimProfileByCode(urlInviteCode, user);
           if (cancelled) return;
           if (ok) return;
         }
 
-        // 4. Профіль ще не прив’язано — показуємо екран введення 6-значного коду
+        // 4. Профіль ще не підключено — показуємо екран введення 6-значного коду
         setChildProfile(null);
         setProfileLoading(false);
       } catch (err) {
@@ -684,7 +761,10 @@ export default function App() {
       (snap) => {
         if (snap.exists()) {
           const data = { id: snap.id, ...snap.data() };
-          if (data.childUid === user.uid) {
+          const isAuthorized =
+            data.childUid === user.uid ||
+            (Array.isArray(data.deviceUids) && data.deviceUids.includes(user.uid));
+          if (isAuthorized) {
             setChildProfile(data);
             setDbError('');
           } else {
@@ -1308,12 +1388,12 @@ export default function App() {
   }
 
   // ============================================================================
-  // 10. СТАРТОВИЙ ЕКРАН (ЄДИНИЙ ВХІД ЧЕРЕЗ GOOGLE)
+  // 10. СТАРТОВИЙ ЕКРАН (ВХІД ЗА 6-ЗНАЧНИМ КОДОМ БЕЗ GOOGLE АБО ЧЕРЕЗ GOOGLE)
   // ============================================================================
   if (appMode === 'landing') {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-950 via-indigo-950 to-purple-950 flex flex-col items-center justify-center p-4 sm:p-6 text-white relative overflow-hidden">
-        <div className="max-w-md w-full space-y-6 relative z-10">
+        <div className="max-w-md w-full space-y-5 relative z-10">
           <div className="text-center space-y-2">
             <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 text-indigo-950 flex items-center justify-center mx-auto shadow-2xl shadow-amber-500/25">
               <Rocket className="w-11 h-11" />
@@ -1324,30 +1404,60 @@ export default function App() {
             </p>
             {urlInviteCode && (
               <div className="inline-block mt-2 px-4 py-1.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs font-black">
-                🎟️ Знайдено запрошення: {urlInviteCode}
+                🎟️ Знайдено код запрошення: {urlInviteCode}
               </div>
             )}
           </div>
 
-          <div className="bg-white/10 backdrop-blur-xl rounded-3xl p-6 shadow-2xl space-y-5 border-2 border-amber-400/50">
+          {/* Картка 1: Вхід за 6-значним кодом запрошення (без Google-акаунта) */}
+          <form
+            onSubmit={handleCodeLoginFromLanding}
+            className="bg-white/10 backdrop-blur-xl rounded-3xl p-6 shadow-2xl space-y-4 border-2 border-amber-400/60"
+          >
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-amber-400/20 text-3xl flex items-center justify-center shrink-0">
                 👨‍🚀
               </div>
               <div>
-                <h2 className="text-xl font-black text-white">Ласкаво просимо! 🚀</h2>
+                <h2 className="text-lg sm:text-xl font-black text-white">Вхід за кодом запрошення</h2>
                 <p className="text-xs text-indigo-200 font-medium">
-                  {urlInviteCode
-                    ? 'Увійди через Google, щоб активувати своє запрошення'
-                    : 'Увійди через Google-акаунт, щоб продовжити космічну подорож'}
+                  Введи 6-значний код — Google-акаунт не потрібен!
                 </p>
               </div>
             </div>
 
+            <input
+              type="text"
+              maxLength={8}
+              value={inviteInput}
+              onChange={(e) => setInviteInput(e.target.value.toUpperCase())}
+              placeholder="Наприклад: K7M9P2"
+              className="w-full px-4 py-3.5 rounded-2xl bg-white text-slate-900 font-black tracking-[0.22em] uppercase text-center text-xl focus:outline-none focus:ring-4 focus:ring-amber-400"
+            />
+
+            <button
+              type="submit"
+              disabled={checkingInvite || signingIn}
+              className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 text-white font-black text-base sm:text-lg shadow-lg shadow-orange-500/25 hover:opacity-95 active:scale-95 transition flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <Play className="w-5 h-5 fill-current" />
+              {checkingInvite ? 'Підключаємо профіль...' : 'Увійти за кодом 🚀'}
+            </button>
+          </form>
+
+          {/* Розділювач */}
+          <div className="flex items-center gap-3 px-2">
+            <div className="h-px flex-1 bg-white/15" />
+            <span className="text-xs font-bold uppercase text-indigo-300">або</span>
+            <div className="h-px flex-1 bg-white/15" />
+          </div>
+
+          {/* Картка 2: Вхід через Google */}
+          <div className="bg-white/5 backdrop-blur-xl rounded-3xl p-5 shadow-xl space-y-3 border border-white/15">
             <button
               type="button"
               onClick={handleGoogleSignIn}
-              disabled={signingIn}
+              disabled={signingIn || checkingInvite}
               className="w-full py-3.5 px-5 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-base shadow-xl active:scale-95 transition flex items-center justify-center gap-3 disabled:opacity-60"
             >
               <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -1360,7 +1470,7 @@ export default function App() {
             </button>
 
             <p className="text-[11px] text-center text-indigo-200/80 font-medium">
-              Прогрес, зірки та досягнення синхронізуються автоматично на телефоні, планшеті й ПК.
+              Прогрес, гараж і зірки синхронізуються в хмарі на телефоні, планшеті й ПК.
             </p>
           </div>
 
@@ -1421,7 +1531,9 @@ export default function App() {
                     👨‍🚀
                   </div>
                 )}
-                <p className="text-xs font-bold text-indigo-100 truncate">{userEmail}</p>
+                <p className="text-xs font-bold text-indigo-100 truncate">
+                  {userEmail || 'Вхід за кодом запрошення'}
+                </p>
               </div>
               <button
                 type="button"
@@ -1658,12 +1770,14 @@ export default function App() {
                     </div>
 
                     <div className={`text-xs font-bold px-3 py-1.5 rounded-xl truncate ${
-                      child.childUid
+                      child.childUid || (child.deviceUids?.length || 0) > 0
                         ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                         : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                     }`}>
                       {child.childUid
-                        ? `✅ Підключено: ${child.childEmail || 'Google'}`
+                        ? `✅ Google: ${child.childEmail || 'Підключено'}`
+                        : (child.deviceUids?.length || 0) > 0
+                        ? `✅ Вхід за кодом (пристроїв: ${child.deviceUids.length})`
                         : child.childEmail
                         ? `⏳ Очікує входу: ${child.childEmail}`
                         : `⏳ Очікує входу (код: ${child.inviteCode})`}
@@ -1884,13 +1998,13 @@ export default function App() {
                     <Play className="w-4 h-4 fill-current" />
                     Переглянути як {selectedAdminChild.childName}
                   </button>
-                  {selectedAdminChild.childUid && (
+                  {(selectedAdminChild.childUid || (selectedAdminChild.deviceUids?.length || 0) > 0) && (
                     <button
                       onClick={() => setConfirmModal({ type: 'unlink', child: selectedAdminChild })}
                       className="px-4 py-2 rounded-xl bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-bold text-sm hover:bg-indigo-500/30 flex items-center gap-1.5"
                     >
                       <Unlink className="w-4 h-4" />
-                      Відв’язати Google
+                      Відв’язати пристрої
                     </button>
                   )}
                   <button
@@ -1951,12 +2065,14 @@ export default function App() {
                       );
                       fresh.id = confirmModal.child.id;
                       fresh.childUid = confirmModal.child.childUid;
+                      fresh.deviceUids = confirmModal.child.deviceUids || [];
                       fresh.childPhotoURL = confirmModal.child.childPhotoURL;
                       await saveChildProfile(fresh);
                     } else if (confirmModal.type === 'unlink') {
                       const ok = await saveChildProfile({
                         ...confirmModal.child,
                         childUid: null,
+                        deviceUids: [],
                         childEmail: '',
                         childPhotoURL: null,
                       });
