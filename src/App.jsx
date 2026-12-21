@@ -52,6 +52,12 @@ import { getLessonForMission } from './curriculum/lessons';
 import GarageView from './garage/GarageView';
 import CarIllustration from './garage/CarIllustration';
 import { getCarById, normalizeGarage } from './garage/carsData';
+import AdminDailyTracker from './admin/AdminDailyTracker';
+import {
+  recordDailyMissionSession,
+  getChildTodayQuickStatus,
+  formatStudyDuration,
+} from './admin/dailyProgressUtils';
 
 // ============================================================================
 // 1. КОНСТАНТИ АДМІНІСТРАТОРА (FIREBASE ПІДКЛЮЧЕНО В ./firebase.js ЧЕРЕЗ .env)
@@ -218,6 +224,7 @@ const createEmptyChildProfile = (name, avatarId, adminUid, inviteCode, preAssign
   activityDates: [],
   dailyQuestCompletedDate: null,
   missions: {},
+  dailyLog: {},
   achievements: {},
   garage: {
     ownedCars: [],
@@ -466,6 +473,8 @@ export default function App() {
   const userEmail = useMemo(() => (user?.email ? normalizeEmail(user.email) : ''), [user]);
   const isAdmin = Boolean(user && !user.isAnonymous && userEmail === ADMIN_EMAIL);
   const syncedInviteCodesRef = useRef(new Set());
+  const claimingCodeRef = useRef(false);
+  const missionStartTimeRef = useRef(null);
 
   // Очищення параметра ?invite= з адресного рядка після успішної прив’язки
   const clearInviteParamFromUrl = () => {
@@ -648,7 +657,9 @@ export default function App() {
 
     setAuthError('');
     setAuthInfo('');
+    setDbError('');
     setCheckingInvite(true);
+    claimingCodeRef.current = true;
     try {
       const cred = await signInAnonymously(auth);
       const ok = await claimProfileByCode(cleanCode, cred.user);
@@ -665,13 +676,14 @@ export default function App() {
         setAuthError('Не вдалося увійти за кодом. Перевір інтернет-з’єднання та спробуй ще раз.');
       }
     } finally {
+      claimingCodeRef.current = false;
       setCheckingInvite(false);
     }
   };
 
   // 3C) Для ДИТИНИ: пошук профілю за UID / deviceUids -> за Email -> за ?invite=КОД
   useEffect(() => {
-    if (!user || !db || isAdmin || boundChildDocId) return;
+    if (!user || !db || isAdmin || boundChildDocId || claimingCodeRef.current) return;
     let cancelled = false;
 
     const resolveChildProfile = async () => {
@@ -1002,6 +1014,7 @@ export default function App() {
 
     setActiveMission(mission);
     setMissionAttempt(attempt);
+    missionStartTimeRef.current = Date.now();
     setShowLessonStep(shouldShowLesson);
     setShowRuleModal(false);
     setTasks(generated);
@@ -1057,13 +1070,28 @@ export default function App() {
       newStreak = activeChild.lastActiveDate === yesterdayStr ? newStreak + 1 : 1;
     }
 
+    const nowObj = new Date();
+    const elapsedSec = missionStartTimeRef.current
+      ? Math.round((nowObj.getTime() - missionStartTimeRef.current) / 1000)
+      : 0;
+
+    const { updatedMissionEntry, updatedDailyLog } = recordDailyMissionSession({
+      child: activeChild,
+      mission: activeMission,
+      todayStr,
+      now: nowObj,
+      starsEarned,
+      bonusStars,
+      xpEarned,
+      finalMistakes,
+      finalStats,
+      durationSec: elapsedSec,
+      isWeekendBonus,
+    });
+
     const updatedMissions = {
       ...(activeChild.missions || {}),
-      [activeMission.id]: {
-        stars: Math.max(prevStars, starsEarned),
-        lastPlayed: todayStr,
-        isWeekendBonus,
-      },
+      [activeMission.id]: updatedMissionEntry,
     };
 
     const prevStats = activeChild.stats || {
@@ -1103,6 +1131,7 @@ export default function App() {
       lastActiveDate: todayStr,
       activityDates: newDates,
       missions: updatedMissions,
+      dailyLog: updatedDailyLog,
       stats: mergedStats,
     };
 
@@ -1733,6 +1762,7 @@ export default function App() {
                 const av = AVATARS.find((a) => a.id === child.avatarId) || AVATARS[0];
                 const isSel = selectedAdminChild?.id === child.id;
                 const childSummary = computeChildCurriculumStats(child, academicCalendar);
+                const todayQuick = getChildTodayQuickStatus(child, academicCalendar);
                 const done = childSummary.totalCompletedMissions;
                 const pct = childSummary.yearProgressPct;
                 const rank = getRankForXp(child.xp);
@@ -1767,6 +1797,22 @@ export default function App() {
                       <span>✅ {done} міс.</span>
                       <span>🏎️ {normalizeGarage(child.garage).ownedCars.length}</span>
                       <span>🔥 {child.streak || 0} дн.</span>
+                    </div>
+
+                    <div
+                      className={`text-xs font-bold px-3 py-1.5 rounded-xl truncate ${
+                        todayQuick.studiedToday
+                          ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/30'
+                          : 'bg-white/5 text-slate-400 border border-white/10'
+                      }`}
+                    >
+                      {todayQuick.studiedToday
+                        ? `📅 Сьогодні: ${todayQuick.missionsPlayedToday} міс. (план ${todayQuick.todayCurriculumDone}/7)${
+                            todayQuick.durationSecToday > 0
+                              ? ` • ${formatStudyDuration(todayQuick.durationSecToday)}`
+                              : ''
+                          }`
+                        : '⚪ Сьогодні ще не займався(-лась)'}
                     </div>
 
                     <div className={`text-xs font-bold px-3 py-1.5 rounded-xl truncate ${
@@ -1930,6 +1976,12 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
+              {/* Щоденний трекер прогресу дитини (Календар програми + Журнал дат) */}
+              <AdminDailyTracker
+                child={selectedAdminChild}
+                academicCalendar={academicCalendar}
+              />
 
               {/* Точність по предметах */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
